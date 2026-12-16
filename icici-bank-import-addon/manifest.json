@@ -1,0 +1,37 @@
+{
+  "id": "icici-bank-import-addon",
+  "name": "ICICI Bank Import",
+  "version": "0.1.0",
+  "description": "Import Op transaction-history CSV exports (ICICI/UPI statements) into a cash account with duplicate-safe dedupe.",
+  "author": "Sujoy",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.8.0",
+  "minWealthfolioVersion": "3.8.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "icici-import" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "icici-import",
+          "route": "icici-import",
+          "label": "ICICI Import",
+          "icon": "bank",
+          "order": 120
+        }
+      ]
+    }
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll", "create"],
+      "purpose": "List your accounts, and create an INR cash account if you don't have one yet."
+    },
+    {
+      "category": "activities",
+      "functions": ["checkImport", "import"],
+      "purpose": "Validate and import transactions parsed from your bank CSV."
+    }
+  ]
+}

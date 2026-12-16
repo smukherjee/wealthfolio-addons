@@ -1,0 +1,52 @@
+{
+  "id": "gold-bonds-holdings-import-addon",
+  "name": "Gold Bonds Holdings",
+  "version": "0.1.0",
+  "description": "Import a gold-bonds (Sovereign Gold Bonds) holdings export as a holdings snapshot; each series imports as SGB-<series> with the statement's market rate seeded as the first quote.",
+  "author": "Sujoy",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.8.0",
+  "minWealthfolioVersion": "3.8.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "gold-holdings" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "gold-holdings",
+          "route": "gold-holdings",
+          "label": "Gold Holdings",
+          "icon": "coins",
+          "order": 125
+        }
+      ]
+    }
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll", "create"],
+      "purpose": "List your accounts, and create an INR holdings-tracking securities account for the gold-bonds snapshot if you don't have one yet."
+    },
+    {
+      "category": "snapshots",
+      "functions": ["checkImport", "importSnapshots"],
+      "purpose": "Validate and import the gold-bond positions parsed from your statement as a holdings snapshot."
+    },
+    {
+      "category": "portfolio",
+      "functions": ["getHoldings"],
+      "purpose": "Look up the freshly imported holdings so their market-rate quotes can be seeded."
+    },
+    {
+      "category": "assets",
+      "functions": ["updateQuoteMode"],
+      "purpose": "Switch the imported gold-bond assets to manual quoting so quote sync stops failing on instruments with no provider."
+    },
+    {
+      "category": "quotes",
+      "functions": ["update"],
+      "purpose": "Seed the market rate from your statement as the first quote so values are live from day one."
+    }
+  ]
+}
