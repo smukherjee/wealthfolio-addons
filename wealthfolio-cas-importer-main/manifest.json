@@ -1,0 +1,90 @@
+{
+  "id": "cas-importer",
+  "name": "CAS Importer (India)",
+  "version": "3.5.0",
+  "description": "Import Indian CAS statements (CAMS/KFintech, NSDL/CDSL) into Wealthfolio",
+  "author": "jay-tau",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.13.0",
+  "minWealthfolioVersion": "3.13.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "cas-importer" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "cas-importer",
+          "route": "cas-importer",
+          "label": "CAS Importer (India)",
+          "icon": "squares-four",
+          "order": 100
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.13.0",
+    "@wealthfolio/ui": "^3.13.0",
+    "date-fns": "^4.1.0",
+    "lucide-react": "^1.70.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "recharts": "^3.7.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll", "create"],
+      "purpose": "Choose the account each PAN's or folio's transactions go to and the bank account their cash comes from and goes to, or the account each folio's, demat account's or PRAN's holdings go to. Create the account a statement's holdings or transactions go to, when you choose a proposed new account and save"
+    },
+    {
+      "category": "portfolio",
+      "functions": ["getHoldings"],
+      "purpose": "Warn when another account already holds an asset, so it isn't counted twice"
+    },
+    {
+      "category": "snapshots",
+      "functions": ["getAll", "getByDate", "save"],
+      "purpose": "Read the account's holdings on the statement's date, then save the statement's holdings as a snapshot"
+    },
+    {
+      "category": "activities",
+      "functions": ["getAll", "checkImport", "import", "create", "update", "getTransferPair", "linkTransfer", "searchCashActivities", "unassignCategory"],
+      "purpose": "Check transactions before importing activities, a summary or depository statement's units against accounts that track transactions, and stock splits before carrying holdings into a snapshot. When you choose to use a bank account's deposit or withdrawal for a fund's cash, add the fund's transfer, change the bank's row into a transfer if it isn't one, and link the two; transfers already linked aren't offered. Before you choose one, check whether it's split across spending categories, which changing it into a transfer deletes, and once it's linked, remove its spending or income category, as Wealthfolio does"
+    },
+    {
+      "category": "spending",
+      "functions": ["getContext"],
+      "purpose": "Check whether a bank account is in Spending, before saying what reusing its entry changes"
+    },
+    {
+      "category": "settings",
+      "functions": ["get"],
+      "purpose": "Read Wealthfolio's timezone, so a statement's units are checked against activities on the days Wealthfolio counts them"
+    },
+    {
+      "category": "market-data",
+      "functions": ["searchTicker", "getProviders"],
+      "purpose": "Find each asset by the ISIN or name printed on the statement, or by what you type, check existing assets before using statement prices, and check whether AMFI prices are on, to ask you to add them before reading a statement"
+    },
+    {
+      "category": "quotes",
+      "functions": ["update", "getHistory"],
+      "purpose": "Save the statement's price for holdings priced by hand on the statement's date, and keep the last price of those carried over, instead of the average cost a snapshot save writes there"
+    },
+    {
+      "category": "assets",
+      "functions": ["getProfile", "updateProfile"],
+      "purpose": "Read assets' current pricing mode and, to check a statement's units, the symbol and exchange of the assets in accounts that track transactions, and keep the printed details of bonds, NPS schemes, and funds and shares priced from statements on their Wealthfolio assets"
+    },
+    {
+      "category": "secrets",
+      "functions": ["get", "set", "delete"],
+      "purpose": "Keep the statement password when you tick Remember, and forget it"
+    }
+  ],
+  "keywords": ["wealthfolio", "addon"],
+  "license": "AGPL-3.0-or-later",
+  "repository": "https://github.com/jay-tau/wealthfolio-cas-importer"
+}

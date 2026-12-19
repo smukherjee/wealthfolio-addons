@@ -44,7 +44,7 @@ export interface ParsedStatement {
 }
 
 const BALANCE_TOLERANCE = 0.005;
-const MAX_COMMENT = 120;
+const MAX_COMMENT = 500;
 
 export function normalizeHeader(header: string): string {
   return header.toLowerCase().replace(/[^a-z0-9]/g, "");

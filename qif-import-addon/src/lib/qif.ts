@@ -146,15 +146,26 @@ function collapseComment(value: string): string {
 
 /**
  * The row comment: the record's N, P, M and L text in that order, separated by
- * a space, with any value already included left out so a memo that repeats the
- * payee shows once. Nothing is cut and no words are added.
+ * a space. A check number of "-" (the "no number" placeholder some banks write)
+ * is left out, and so is any payee, memo or category already contained in
+ * another one, so a payee that is the memo cut short shows once. Nothing is cut
+ * and no words are added.
  */
 function commentFromFields(fields: { number: string; payee: string; memo: string; category: string }): string {
-  const kept: string[] = [];
-  for (const value of [fields.number, fields.payee, fields.memo, fields.category]) {
-    if (value && !kept.includes(value)) kept.push(value);
-  }
-  return collapseComment(kept.join(" "));
+  const trimmedNumber = fields.number.trim();
+  const number = trimmedNumber === "-" ? "" : trimmedNumber;
+  const texts = [fields.payee, fields.memo, fields.category].filter(Boolean);
+  const kept = texts.filter(
+    (value, i) =>
+      !texts.some(
+        (other, j) =>
+          j !== i &&
+          (other.length > value.length || (other.length === value.length && j < i)) &&
+          other.toLowerCase().includes(value.toLowerCase()),
+      ),
+  );
+  const parts = [number, ...kept].filter((value, i, all) => value && all.indexOf(value) === i);
+  return collapseComment(parts.join(" "));
 }
 
 export function parseQifText(text: string, presetCurrency: string): ParsedQif {

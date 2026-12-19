@@ -1,0 +1,11 @@
+{
+  "pyodidePackages": [
+    "typing-extensions",
+    "annotated-types",
+    "typing-inspection",
+    "pydantic-core",
+    "pydantic",
+    "six",
+    "python-dateutil"
+  ]
+}
