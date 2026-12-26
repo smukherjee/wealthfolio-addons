@@ -1,7 +1,7 @@
 {
   "id": "bank-statements-import-addon",
   "name": "Bank Statements Import",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Import Indian bank statements (CSV and Excel) into a cash account: per-bank layouts detected by header names, user-saved templates, balance-chain verification, duplicate-safe ids.",
   "author": "Sujoy",
   "main": "dist/addon.js",

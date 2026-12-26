@@ -86,7 +86,7 @@ export function splitCsvLine(line: string): string[] {
  * = (CSV formula-injection escape), an optional hh:mm(:ss) tail, a 4-digit
  * year when it leads (yyyy-m-d) and 2000+ expansion for 2-digit years.
  */
-function toIsoDate(value: string): string | null {
+function toIsoDate(value: string, monthFirst = false): string | null {
   const cleaned = value.trim().replace(/^=/, "");
   const match = /^(\d{1,4})[-/\.](\d{1,2})[-/\.](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(
     cleaned,
@@ -103,6 +103,10 @@ function toIsoDate(value: string): string | null {
     yearRaw = a;
     month = b;
     day = c;
+  } else if (monthFirst) {
+    month = a;
+    day = b;
+    yearRaw = c;
   } else {
     day = a;
     month = b;
@@ -120,9 +124,25 @@ function serialToIso(serial: number): string {
   return new Date(Math.round((serial - 25569) * 86400000)).toISOString().slice(0, 10);
 }
 
+/**
+ * True when a column's slash/dot dates are MM/DD: some value has a second part
+ * above 12 and none has a first part above 12. Ambiguous columns stay DD/MM.
+ */
+export function detectMonthFirst(values: string[]): boolean {
+  let dayFirst = false;
+  let monthFirst = false;
+  for (const v of values) {
+    const m = /^=?(\d{1,2})[/.](\d{1,2})[/.]\d{2,4}/.exec(v.trim());
+    if (!m) continue;
+    if (Number(m[1]) > 12) dayFirst = true;
+    if (Number(m[2]) > 12) monthFirst = true;
+  }
+  return monthFirst && !dayFirst;
+}
+
 /** Date-column value: DD/MM text (with time tail), a real Excel serial, or nothing. */
-export function toIsoDateCell(raw: string): string | null {
-  const iso = toIsoDate(raw);
+export function toIsoDateCell(raw: string, monthFirst = false): string | null {
+  const iso = toIsoDate(raw, monthFirst);
   if (iso) return iso;
   const serial = Number(raw);
   if (Number.isInteger(serial) && serial >= 20000 && serial <= 80000) return serialToIso(serial);
@@ -279,11 +299,13 @@ export function parseBankGrid(
   let closingBalance: number | undefined;
   let firstDate: string | undefined;
   let lastDate: string | undefined;
+  const monthFirst = detectMonthFirst(records.map((cells) => cells[columns.date] ?? ""));
+  if (monthFirst) warnings.push("Dates read as MM/DD/YY (inferred from the column).");
   for (const cells of records) {
     const dateRaw = (cells[columns.date] ?? "").trim();
     if (!dateRaw) continue; // padding rows
     transactionCount += 1;
-    const isoDate = toIsoDateCell(dateRaw);
+    const isoDate = toIsoDateCell(dateRaw, monthFirst);
     if (!isoDate) {
       warnings.push(`Row ${transactionCount}: unrecognized date, skipped.`);
       continue;
