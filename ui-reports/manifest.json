@@ -1,0 +1,81 @@
+{
+  "id": "ui-reports",
+  "name": "Reports",
+  "version": "0.0.2",
+  "description": "A classic reports page: income and expenses, assets and liabilities, investment, tax, comparison and monthly reports, grouped by category. Read-only: it never changes your data.",
+  "author": "Sujoy",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.14.1",
+  "minWealthfolioVersion": "3.14.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "ui-reports" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "ui-reports",
+          "route": "ui-reports",
+          "label": "Reports",
+          "icon": "chart-pie-slice",
+          "order": 110
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.14.1",
+    "@wealthfolio/ui": "^3.14.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "permissions": [
+    {
+      "category": "accounts",
+      "functions": ["getAll"],
+      "purpose": "Name and group your accounts in the net worth, credit card and investment reports."
+    },
+    {
+      "category": "portfolio",
+      "functions": ["getHoldings", "getLatestValuations"],
+      "purpose": "Read current balances and holdings for the net worth, credit card and investment reports."
+    },
+    {
+      "category": "alternative-assets",
+      "functions": ["getAll"],
+      "purpose": "Include property, vehicles, loans and other assets in the net worth report."
+    },
+    {
+      "category": "activities",
+      "functions": ["getAll", "searchCashActivities"],
+      "purpose": "Total spending by payee, list tax-related transactions and match sales to purchases for capital gains."
+    },
+    {
+      "category": "spending",
+      "functions": ["isEnabled", "getReport", "getCategories"],
+      "purpose": "Total your spending by category for the spending, comparison and monthly reports."
+    },
+    {
+      "category": "performance",
+      "functions": ["calculateSummary"],
+      "purpose": "Show Wealthfolio's own realized gain beside the capital gains report as a check."
+    },
+    {
+      "category": "currency",
+      "functions": ["getRatesForDates"],
+      "purpose": "Convert amounts in other currencies to your base currency."
+    },
+    {
+      "category": "settings",
+      "functions": ["get"],
+      "purpose": "Read your base currency and time zone."
+    },
+    {
+      "category": "files",
+      "functions": ["openSaveDialog"],
+      "purpose": "Save a report to a CSV file when you click Export CSV."
+    }
+  ],
+  "keywords": ["wealthfolio", "addon", "reports", "spending", "net worth", "capital gains"],
+  "license": "MIT"
+}
