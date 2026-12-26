@@ -2,3 +2,15 @@
 **/dist/
 **/*.tsbuildinfo
 .DS_Store
+
+# Personal financial data: statements, exports and working notes
+*.csv
+*.xls
+*.xlsx
+*.pdf
+*.qif
+!**/tests/fixtures/**
+/*-reconciliation.md
+/rules-consolidation.md
+.env
+.env.*
