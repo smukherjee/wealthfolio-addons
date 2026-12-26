@@ -1,0 +1,64 @@
+{
+  "id": "narration-payees-addon",
+  "name": "Narration Payees",
+  "version": "0.0.8",
+  "description": "Reads UPI, IMPS, NEFT and RTGS narrations from your activities and shows the payee and transaction reference each one names. Read-only: it never writes to your data.",
+  "author": "Anonymous",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.14.1",
+  "minWealthfolioVersion": "3.14.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [
+      {
+        "id": "narration-payees-addon"
+      }
+    ],
+    "links": {
+      "sidebar": [
+        {
+          "id": "narration-payees-addon",
+          "route": "narration-payees-addon",
+          "label": "Narration Payees",
+          "icon": "receipt",
+          "order": 124
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.14.1",
+    "@wealthfolio/ui": "^3.14.1",
+    "date-fns": "^4.1.0",
+    "lucide-react": "^1.70.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "recharts": "^3.7.0"
+  },
+  "permissions": [
+    {
+      "category": "activities",
+      "functions": [
+        "getAll"
+      ],
+      "purpose": "Read your activities to find the ones with a UPI, IMPS, NEFT or RTGS narration and show the payee each names."
+    },
+    {
+      "category": "files",
+      "functions": [
+        "openSaveDialog"
+      ],
+      "purpose": "Save the payee table to a CSV file when you click Export CSV."
+    }
+  ],
+  "keywords": [
+    "wealthfolio",
+    "addon",
+    "upi",
+    "imps",
+    "neft",
+    "rtgs"
+  ],
+  "license": "MIT"
+}
