@@ -37,7 +37,7 @@ function Table({ data, format }: { data: ReportData; format: ReturnType<typeof u
     const tone =
       column.kind === "gain" && typeof value === "number" && value !== 0 ? (value > 0 ? " mr-gain" : " mr-loss") : "";
     return (
-      <td key={column.key} className={`${isNumeric(column) ? "mr-num" : ""}${tone}`}>
+      <td key={column.key} className={`${isNumeric(column) ? "mr-num" : column.kind === "date" ? "mr-nowrap" : ""}${tone}`}>
         {format(value, column.kind)}
       </td>
     );

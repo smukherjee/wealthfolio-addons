@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.3]
+
+### Fixed
+- Chart labels keep three digits, so 1,76,905 reads ₹1.77L and no longer ₹2L.
+- Dates in tables stay on one line.
+
 ## [0.0.2]
 
 ### Changed

@@ -253,6 +253,9 @@
   text-align: right;
   white-space: nowrap;
 }
+.mr-table .mr-nowrap {
+  white-space: nowrap;
+}
 .mr-table tbody tr {
   border-bottom: 1px solid var(--border);
 }

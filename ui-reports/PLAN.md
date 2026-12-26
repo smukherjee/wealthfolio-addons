@@ -102,10 +102,11 @@ then move its title from `planned` to `reports` in the catalogue.
 3. Calculations with tests. ✔
 4. The first two reports in each category. ✔
 5. Check inside Wealthfolio against real data: compare net worth, a month's
-   spending and realized gains with the app's own pages.
+   spending and realized gains with the app's own pages. ✔ All totals matched. CSV
+   saving and a credit card account are still to be tried there.
 6. Fix what that finds, then build the later reports in the order above.
 
-## 6. Risks to check in step 5
+## 6. Risks
 
 - **Capital gains** depend on complete purchase history. Transfers between accounts
   are matched by security, quantity and date, since the SDK does not expose links.

@@ -1,7 +1,7 @@
 {
   "id": "ui-reports",
   "name": "Reports",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "A classic reports page: income and expenses, assets and liabilities, investment, tax, comparison and monthly reports, grouped by category. Read-only: it never changes your data.",
   "author": "Sujoy",
   "main": "dist/addon.js",

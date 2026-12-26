@@ -15,7 +15,7 @@ export function useMonthLabel(style: "short" | "long") {
 
 /** Formats one value as Wealthfolio does, and hides amounts when balances are hidden. */
 export function useCellFormat(currency: string) {
-  const { formatAmount, formatCompactAmount } = useAmountFormatting();
+  const { formatAmount, currencyLocale } = useAmountFormatting();
   const { formatPercent, formatDecimal } = useNumberFormatting();
   const { formatCalendarDate } = useDateFormatting();
   const { isBalanceHidden } = useBalancePrivacy();
@@ -42,6 +42,13 @@ export function useCellFormat(currency: string) {
         return String(value);
     }
   };
-  const compact = (value: number) => (isBalanceHidden ? hidden : formatCompactAmount(value, currency));
+  // Wealthfolio's own compact format rounds 1,76,905 to "₹2L", which is too coarse for a chart label.
+  const compactFormat = new Intl.NumberFormat(currencyLocale(currency), {
+    style: "currency",
+    currency,
+    notation: "compact",
+    maximumSignificantDigits: 3,
+  });
+  const compact = (value: number) => (isBalanceHidden ? hidden : compactFormat.format(value));
   return { format, compact };
 }
