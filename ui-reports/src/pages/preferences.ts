@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AddonContext } from "@wealthfolio/addon-sdk";
+import type { SavedView } from "../lib/views";
 import { DEFAULT_FAVORITES } from "../reports/catalog";
 
 export interface Preferences {
@@ -9,6 +10,7 @@ export interface Preferences {
   longTermMonths: number;
   /** Chosen category ids by preset report. */
   categories: Record<string, string[]>;
+  views: SavedView[];
 }
 
 const KEY = "preferences";
@@ -17,6 +19,7 @@ const DEFAULTS: Preferences = {
   yearStartMonth: null,
   longTermMonths: 12,
   categories: {},
+  views: [],
 };
 
 /** The addon's own choices, kept in Wealthfolio's addon storage. */

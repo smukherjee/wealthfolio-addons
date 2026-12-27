@@ -1,4 +1,5 @@
 import type { ActivityDetails, CashActivity, SpendCategory } from "@wealthfolio/addon-sdk";
+import type { Link } from "./links.ts";
 import { type RateFn, type ReportData, type Row, sum, toNumber } from "./model.ts";
 
 type Group = "Dividends" | "Interest" | "Tax paid";
@@ -12,6 +13,7 @@ interface Item {
   name: string;
   amount: number;
   withheld: number;
+  link: Link;
 }
 
 /** What a security-account activity is for tax, from its type alone. */
@@ -72,6 +74,7 @@ export function buildTaxTransactions(input: {
       group,
       date,
       account: a.accountName,
+      link: { to: "activity", account: a.accountId, date, type: a.activityType },
       name: a.assetName || a.assetSymbol || a.description || a.comment || group,
       // The stored amount is what arrived; income is reported before charges.
       amount: (isTax ? (refund ? -net : net || tax) : net + tax + Math.abs(toNumber(a.fee) ?? 0)) * fx,
@@ -98,6 +101,12 @@ export function buildTaxTransactions(input: {
         group,
         date: dateOf(a.activityDate),
         account: input.accountNames.get(a.accountId) ?? "",
+        link: {
+          to: "spending",
+          accounts: [a.accountId],
+          range: { start: dateOf(a.activityDate), end: dateOf(a.activityDate) },
+          payee: a.payee?.id,
+        },
         name: a.payee?.name ?? a.description ?? a.notes ?? group,
         amount: (group === "Tax paid" ? -part.amount : part.amount) * fx,
         withheld: 0,
@@ -111,6 +120,7 @@ export function buildTaxTransactions(input: {
   const withheld = sum(items.map((i) => i.withheld));
   const row = (i: Item): Row => ({
     id: i.id,
+    link: i.link,
     cells: { date: i.date, account: i.account, name: i.name, amount: i.amount, withheld: i.withheld || null },
   });
 

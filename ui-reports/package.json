@@ -1,7 +1,7 @@
 {
   "name": "wealthfolio-ui-reports",
-  "version": "0.0.3",
-  "description": "A Wealthfolio addon with a classic, categorised reports page",
+  "version": "0.0.8",
+  "description": "A Wealthfolio addon with a categorised reports page",
   "type": "module",
   "main": "dist/addon.js",
   "keywords": ["wealthfolio", "addon"],

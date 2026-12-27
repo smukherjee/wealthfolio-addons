@@ -27,6 +27,8 @@ function Host() {
       const link = (event.target as Element).closest("a[href]");
       if (!link) return;
       event.preventDefault();
+      const href = link.getAttribute("href")!;
+      if (!href.startsWith("/addons/")) return console.info(`Would open ${href}`);
       const next = new URL((link as HTMLAnchorElement).href).search;
       window.history.pushState({}, "", next || "/");
       setSearch(next);

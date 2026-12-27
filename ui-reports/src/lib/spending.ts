@@ -5,7 +5,8 @@ import type {
   SpendingReport,
 } from "@wealthfolio/addon-sdk";
 import { type ReportData, type Row, share, sum, topBars } from "./model.ts";
-import { type DateRange, monthsIn } from "./periods.ts";
+import type { Link } from "./links.ts";
+import { type DateRange, monthRange, monthsIn } from "./periods.ts";
 
 const UNCATEGORIZED = "__uncategorized__";
 const NO_PAYEE = "__none__";
@@ -17,6 +18,7 @@ export interface Totals {
   /** One amount per period. */
   values: number[];
   children: Totals[];
+  link?: Link;
 }
 
 const bySize = (a: Totals, b: Totals) =>
@@ -28,6 +30,12 @@ export function categoryTotals(
   categories: SpendCategory[],
 ): Totals[] {
   const paths = new Map(categories.map((c) => [c.categoryId, c.path]));
+  const ids = new Map(categories.map((c) => [c.path, c.categoryId]));
+  const parentLink = (path: string): Link | undefined => {
+    if (path === "Uncategorized") return { to: "spending", uncategorized: true };
+    const id = ids.get(path);
+    return id ? { to: "spending", categories: [id] } : undefined;
+  };
   const parents = new Map<string, Totals>();
   const zero = () => periods.map(() => 0);
 
@@ -39,14 +47,17 @@ export function categoryTotals(
           : (paths.get(row.categoryId) ?? "Unknown category");
       const [top, ...rest] = path.split(SEPARATOR);
       let parent = parents.get(top);
-      if (!parent) parents.set(top, (parent = { id: top, label: top, values: zero(), children: [] }));
+      if (!parent) parents.set(top, (parent = { id: top, label: top, values: zero(), children: [], link: parentLink(top) }));
       parent.values[period] += row.amount;
 
       // Money put on the parent itself gets its own line once it has subcategories.
       const name = rest.length ? rest.join(SEPARATOR) : top;
       let child = parent.children.find((c) => c.label === name);
       if (!child) {
-        child = { id: `${top}${SEPARATOR}${name}`, label: name, values: zero(), children: [] };
+        // Money put on the parent itself has no filter of its own, so it opens the parent.
+        const subcategory = rest.length ? ids.get(path) : undefined;
+        const link: Link | undefined = subcategory ? { to: "spending", subcategory } : parentLink(top);
+        child = { id: `${top}${SEPARATOR}${name}`, label: name, values: zero(), children: [], link };
         parent.children.push(child);
       }
       child.values[period] += row.amount;
@@ -96,6 +107,7 @@ export function payeeTotals(periods: CashActivity[][], base: string): PayeeResul
           label: activity.payee?.name ?? "No payee",
           values: periods.map(() => 0),
           children: [],
+          link: { to: "spending", payee: activity.payee?.id ?? null, flows: ["spending"] },
         };
         payees.set(id, entry);
       }
@@ -126,6 +138,7 @@ export function buildSpendingByCategory(
   const row = (t: Totals, depth: 0 | 1): Row => ({
     id: t.id,
     depth,
+    link: t.link,
     cells: { name: t.label, amount: t.values[0], share: share(t.values[0], total) },
   });
   return {
@@ -162,6 +175,7 @@ export function buildSpendingByPayee(activities: CashActivity[], base: string): 
       {
         rows: totals.map((t) => ({
           id: t.id,
+          link: t.link,
           cells: {
             name: t.label,
             count: counts.get(t.id) ?? 0,
@@ -192,7 +206,7 @@ const change = (current: number, previous: number) => ({
 
 export function comparisonRow(t: Totals, depth: 0 | 1 = 0): Row {
   const [current, previous] = t.values;
-  return { id: t.id, depth, cells: { name: t.label, current, previous, ...change(current, previous) } };
+  return { id: t.id, depth, link: t.link, cells: { name: t.label, current, previous, ...change(current, previous) } };
 }
 
 export function comparisonColumns(name: string, current: string, previous: string): ReportData["columns"] {
@@ -287,6 +301,15 @@ export function buildCategoryByMonth(
         rows: entries
           .map(([month, m]) => ({
             id: month,
+            link: {
+              to: "spending" as const,
+              categories: [...wanted],
+              flows: ["spending" as const],
+              range: {
+                start: monthRange(month).start,
+                end: monthRange(month).end < range.end ? monthRange(month).end : range.end,
+              },
+            },
             cells: { name: monthLabel(month), count: m.count, amount: m.amount },
           }))
           .reverse(),

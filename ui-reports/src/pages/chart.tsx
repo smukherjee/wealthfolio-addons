@@ -1,3 +1,4 @@
+import { Card, CardContent } from "@wealthfolio/ui";
 import type { Chart as ChartData } from "../lib/model";
 
 /** Plain HTML bars. The table under the chart carries every exact value. */
@@ -19,6 +20,8 @@ export function Chart({
   const size = (v: number) => `${(v / max) * 100}%`;
 
   return (
+    <Card>
+      <CardContent className="mr-chart-card">
     <figure className={`mr-chart mr-chart-${chart.layout}`}>
       <figcaption>
         <span>{chart.title}</span>
@@ -56,5 +59,7 @@ export function Chart({
         ))}
       </div>
     </figure>
+      </CardContent>
+    </Card>
   );
 }

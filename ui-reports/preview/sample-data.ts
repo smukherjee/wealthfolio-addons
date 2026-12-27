@@ -14,12 +14,29 @@ const accounts = [
 
 const value = (accountId: string, cash: number, invested = 0, cost = 0) => ({
   accountId, valuationDate: today, cashBalance: cash, cashBalanceBase: cash, investmentMarketValueBase: invested,
-  totalValueBase: cash + invested, costBasisBase: cost, valueStatus: "complete", basisStatus: "complete",
+  totalValueBase: cash + invested, costBasisBase: cost, investmentMarketValue: invested, totalValue: cash + invested, valueStatus: "complete", basisStatus: "complete",
 });
 const valuations = [
   value("salary", 184250), value("savings", 612000), value("card", -48320.5), value("travel", -12900),
   value("broker", 22500, 1284000, 962000), value("funds", 0, 2150000, 1610000),
 ];
+
+/** A month's worth of slow growth for each month before today. */
+const monthsAgo = (date: string) => (Date.parse(today) - Date.parse(date)) / (30.4 * 86_400_000);
+function history(accountId: string, start: string, end: string) {
+  const now = valuations.find((v) => v.accountId === accountId)!;
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000);
+  return Array.from({ length: days + 1 }, (_, i) => {
+    const date = new Date(Date.parse(start) + i * 86_400_000).toISOString().slice(0, 10);
+    const factor = 1 - 0.015 * monthsAgo(date) + 0.02 * Math.sin(monthsAgo(date));
+    return { ...value(accountId, now.cashBalance * factor, now.investmentMarketValue * factor), valuationDate: date };
+  });
+}
+const prices = (assetId: string, last: number) =>
+  Array.from({ length: 400 }, (_, i) => {
+    const date = new Date(Date.parse(today) - (399 - i) * 86_400_000).toISOString().slice(0, 10);
+    return { assetId, timestamp: at(date), close: Math.round(last * (1 - (399 - i) / 1600 + 0.04 * Math.sin(i / 19))), currency: "INR" };
+  });
 
 const categories = [
   ["cat_bills", "Bills & Utilities"], ["cat_power", "Bills & Utilities / Electricity"], ["cat_phone", "Bills & Utilities / Phone"],
@@ -81,7 +98,17 @@ function spendingReport(request: { startDate: string; endDate: string }) {
 
 const holding = (id: string, name: string, type: string | null, marketValue: number, cost: number) => ({
   id, holdingType: "security", localCurrency: "INR", marketValue: { base: marketValue, local: marketValue }, costBasis: { base: cost, local: cost },
-  instrument: { id, name, symbol: id, classifications: { assetType: type ? { name: type } : null } },
+  income: { base: marketValue * 0.01 }, realizedGain: { base: id === "ALP" ? 12000 : 0 },
+  instrument: {
+    id, name, symbol: id,
+    classifications: {
+      assetType: type ? { name: type } : null,
+      assetClasses: [{ topLevelCategory: { name: id === "DBT" ? "Fixed income" : id === "GLD" ? "Commodities" : "Equity" }, weight: 10000 }],
+      sectors: id === "ALP" ? [{ topLevelCategory: { name: "Materials" }, weight: 10000 }] : id === "BLU" ? [{ topLevelCategory: { name: "Financials" }, weight: 10000 }] : [],
+      regions: [{ topLevelCategory: { name: "Asia" }, weight: id === "IDX" ? 7000 : 10000 }],
+      customGroups: [],
+    },
+  },
 });
 const holdings = [
   holding("ALP", "Alpine Steel", "Stock", 640000, 420000), holding("BLU", "Bluewater Bank", "Stock", 444000, 402000),
@@ -113,6 +140,7 @@ export const api = {
   portfolio: {
     getLatestValuations: (ids: string[]) => fine(valuations.filter((v) => ids.includes(v.accountId))),
     getHoldings: () => fine(holdings),
+    getHistoricalValuations: (id: string, start: string, end: string) => fine(history(id, start, end)),
   },
   alternativeAssets: {
     getAll: () =>
@@ -125,6 +153,21 @@ export const api = {
   activities: { getAll: () => fine(activities) },
   spending: {
     isEnabled: () => fine(true),
+    getContext: () => fine({ enabled: true, accountIds: ["salary"], excludedCategoryIds: [] }),
+    getBudget: (periodKey: string) => {
+      const row = (categoryId: string, name: string, target: number, actual: number) =>
+        ({ taxonomyId: "spending", categoryId, name, target, actual, remaining: target - actual });
+      const food = [row("cat_groceries", "Groceries", 16000, 14850), row("cat_eating", "Restaurants", 3000, 3400)];
+      return fine({
+        computed: {
+          currency: "INR", periodKey,
+          groupRows: [{ group: { id: "needs", name: "Needs" }, plannedTotal: 19000, actual: 18250, remaining: 750, categories: food }],
+          ungroupedRows: [row("cat_travel", "Taxi", 3000, 2600)],
+          incomeRows: [row("inc_salary", "Salary", 185000, 185000)],
+          totals: { spendingPlanned: 22000, spendingActual: 20850, spendingRemaining: 1150 },
+        },
+      });
+    },
     getCategories: (kind?: string) => fine([...categories, ...income].filter((c) => !kind || c.kind === kind)),
     getReport: (request: { startDate: string; endDate: string }) => fine(spendingReport(request)),
     searchCashActivities: async (request: { startDate: string; endDate: string }) => {
@@ -139,7 +182,22 @@ export const api = {
       return { items, totalCount: items.length, baseCurrency: "INR" };
     },
   },
-  performance: { calculateSummary: () => fine({ attribution: { realizedPnl: 31600 } }) },
+  performance: {
+    calculateSummary: (request: { scope: { accountIds: string[] } }) => {
+      const n = request.scope.accountIds.length;
+      return fine({
+        scope: { currency: "INR" }, attribution: { realizedPnl: 31600 },
+        returns: { twr: { period: 0.084 }, moneyWeighted: { period: 0.079 } },
+        amounts: { startValue: 1500000 * n, moneyIn: 120000 * n, moneyOut: 0, gain: 136000 * n, endValue: 1756000 * n },
+      });
+    },
+  },
+  quotes: {
+    getHistory: (id: string) => {
+      const owned: Record<string, number> = { home: 9500000, car: 420000, loan: 3850000 };
+      return fine(prices(id, owned[id] ?? (id === "ALP" ? 940 : 510)));
+    },
+  },
   exchangeRates: { getRatesForDates: () => fine([]) },
   settings: { get: () => fine({ baseCurrency: "INR", timezone: "Asia/Kolkata" }) },
   storage: {
@@ -150,5 +208,5 @@ export const api = {
     openSaveDialog: async (content: string, name: string) => console.info(`Would save ${name}:\n${content}`),
   },
   logger: console,
-  toast: { error: (message: string) => console.error(message) },
+  toast: { error: (message: string) => console.error(message), success: (message: string) => console.info(message) },
 };

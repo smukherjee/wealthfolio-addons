@@ -20,6 +20,8 @@ export interface Disposal {
   id: string;
   security: string;
   account: string;
+  accountId: string;
+  symbol: string;
   sold: string;
   quantity: number;
   proceeds: number;
@@ -148,6 +150,8 @@ export function matchSales(activities: ActivityDetails[], dateOf: (a: ActivityDe
         const base = {
           security: a.assetName || a.assetSymbol,
           account: a.accountName,
+          accountId: a.accountId,
+          symbol: a.assetSymbol,
           sold: date,
           proceedsCurrency: a.currency,
         };
@@ -207,6 +211,7 @@ export function buildCapitalGains(
     if (d.lot?.fromTransfer) transferred += 1;
     groups[term].push({
       id: d.id,
+      link: { to: "activity", account: d.accountId, date: d.sold, type: "SELL", search: d.symbol },
       cells: {
         security: d.security,
         account: d.account,

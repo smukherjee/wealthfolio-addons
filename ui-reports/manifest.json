@@ -1,8 +1,8 @@
 {
   "id": "ui-reports",
   "name": "Reports",
-  "version": "0.0.3",
-  "description": "A classic reports page: income and expenses, assets and liabilities, investment, tax, comparison and monthly reports, grouped by category. Read-only: it never changes your data.",
+  "version": "0.0.8",
+  "description": "A reports page: income and expenses, assets and liabilities, investment, tax, comparison and monthly reports, grouped by category. Read-only: it never changes your data.",
   "author": "Sujoy",
   "main": "dist/addon.js",
   "sdkVersion": "3.14.1",
@@ -37,8 +37,8 @@
     },
     {
       "category": "portfolio",
-      "functions": ["getHoldings", "getLatestValuations"],
-      "purpose": "Read current balances and holdings for the net worth, credit card and investment reports."
+      "functions": ["getHoldings", "getLatestValuations", "getHistoricalValuations"],
+      "purpose": "Read balances, past balances and holdings for the net worth, account and investment reports."
     },
     {
       "category": "alternative-assets",
@@ -48,17 +48,22 @@
     {
       "category": "activities",
       "functions": ["getAll", "searchCashActivities"],
-      "purpose": "Total spending by payee, list tax-related transactions and match sales to purchases for capital gains."
+      "purpose": "List transactions, total spending by payee and match sales to purchases for capital gains."
     },
     {
       "category": "spending",
-      "functions": ["isEnabled", "getReport", "getCategories"],
-      "purpose": "Total your spending by category for the spending, comparison and monthly reports."
+      "functions": ["isEnabled", "getReport", "getCategories", "getContext", "getBudget"],
+      "purpose": "Total your spending by category for the spending, budget, comparison and monthly reports."
     },
     {
       "category": "performance",
       "functions": ["calculateSummary"],
-      "purpose": "Show Wealthfolio's own realized gain beside the capital gains report as a check."
+      "purpose": "Show Wealthfolio's own gain and return in the performance and capital gains reports."
+    },
+    {
+      "category": "quotes",
+      "functions": ["getHistory"],
+      "purpose": "Read past prices for the price history and net worth over time reports."
     },
     {
       "category": "currency",

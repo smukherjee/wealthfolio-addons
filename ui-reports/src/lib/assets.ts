@@ -4,12 +4,14 @@ import type {
   AlternativeAssetHolding,
   Holding,
 } from "@wealthfolio/addon-sdk";
+import type { Link } from "./links.ts";
 import { type RateFn, type ReportData, type Row, type Section, share, sum, toNumber, topBars } from "./model.ts";
 
 interface Entry {
   id: string;
   name: string;
   value: number;
+  link?: Link;
 }
 
 const byValue = (a: Entry, b: Entry) => b.value - a.value || a.name.localeCompare(b.name);
@@ -67,14 +69,15 @@ export function buildNetWorth(
       continue;
     }
     const isCard = account.accountType === "CREDIT_CARD";
+    const link: Link = { to: "account", id: account.id };
     // Cash below zero is money owed, whatever kind of account it is in.
     if (v.cashBalanceBase < 0) {
-      (isCard ? cards : loans).push({ id: account.id, name: account.name, value: -v.cashBalanceBase });
+      (isCard ? cards : loans).push({ id: account.id, name: account.name, value: -v.cashBalanceBase, link });
     } else {
-      add("Bank accounts and cash", { id: account.id, name: account.name, value: v.cashBalanceBase });
+      add("Bank accounts and cash", { id: account.id, name: account.name, value: v.cashBalanceBase, link });
     }
     if (!isCard) {
-      add("Investments", { id: account.id, name: account.name, value: v.investmentMarketValueBase });
+      add("Investments", { id: account.id, name: account.name, value: v.investmentMarketValueBase, link });
     }
   }
 
@@ -86,7 +89,7 @@ export function buildNetWorth(
       unconverted += 1;
       continue;
     }
-    const entry = { id: asset.id, name: asset.name, value: amount * fx };
+    const entry: Entry = { id: asset.id, name: asset.name, value: amount * fx, link: { to: "asset", id: asset.id } };
     if (asset.kind.toLowerCase() === "liability") {
       if (entry.value !== 0) loans.push({ ...entry, value: Math.abs(entry.value) });
     } else {
@@ -96,7 +99,7 @@ export function buildNetWorth(
 
   const section = (title: string, entries: Entry[]): Section => ({
     title,
-    rows: [...entries].sort(byValue).map((e) => ({ id: e.id, cells: { name: e.name, amount: e.value } })),
+    rows: [...entries].sort(byValue).map((e) => ({ id: e.id, link: e.link, cells: { name: e.name, amount: e.value } })),
     total: { id: `${title}-total`, cells: { name: `Total ${title.toLowerCase()}`, amount: sum(entries.map((e) => e.value)) } },
   });
   const assetSections = [...assets].map(([title, entries]) => section(title, entries));
@@ -163,6 +166,7 @@ export function buildCreditCardDebt(accounts: Account[], valuations: AccountValu
       {
         rows: known.map((k) => ({
           id: k.account.id,
+          link: { to: "account" as const, id: k.account.id },
           cells: {
             name: k.account.name,
             currency: k.account.currency,
@@ -217,7 +221,7 @@ const sumCosts = (costs: (number | null)[]) =>
   costs.some((c) => c === null) ? null : sum(costs as number[]);
 
 export function buildPortfolioByType(holdings: Holding[], base: string): ReportData {
-  interface Line { id: string; name: string; value: number; cost: number | null }
+  interface Line { id: string; name: string; value: number; cost: number | null; link?: Link }
   const groups = new Map<string, Map<string, Line>>();
   let unpriced = 0;
   for (const h of holdings) {
@@ -237,6 +241,7 @@ export function buildPortfolioByType(holdings: Holding[], base: string): ReportD
     lines.set(key, {
       id: key,
       name,
+      link: !isCash && h.instrument ? { to: "asset", id: h.instrument.id } : undefined,
       value: (line?.value ?? 0) + value,
       cost: line ? sumCosts([line.cost, cost]) : cost,
     });
@@ -260,6 +265,7 @@ export function buildPortfolioByType(holdings: Holding[], base: string): ReportD
           ...t.list.map((l) => ({
             id: `${t.type}-${l.id}`,
             depth: 1 as const,
+            link: l.link,
             cells: investmentCells(l.name, l.value, l.cost, total),
           })),
         ]),
@@ -329,7 +335,7 @@ export function buildPortfolioByAccount(accounts: Account[], valuations: Account
       { key: "gainPct", label: "Gain %", kind: "percent" },
       { key: "share", label: "% of portfolio", kind: "percent" },
     ],
-    sections: [{ rows: lines.map((l) => ({ id: l.id, cells: cells(l) })) }],
+    sections: [{ rows: lines.map((l) => ({ id: l.id, link: { to: "account" as const, id: l.id }, cells: cells(l) })) }],
     total: {
       id: "total",
       cells: {

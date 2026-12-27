@@ -1,4 +1,6 @@
 // The one shape every report returns, so one page can draw and export them all.
+import type { Link } from "./links.ts";
+import type { DateRange } from "./periods.ts";
 
 export type CellKind = "text" | "money" | "gain" | "percent" | "number" | "date";
 export type Cell = string | number | null;
@@ -14,6 +16,8 @@ export interface Row {
   cells: Record<string, Cell>;
   /** 1 for a row that is already counted in the row above it. */
   depth?: 0 | 1;
+  /** The page in Wealthfolio that lists what this row is made of. */
+  link?: Link;
 }
 
 export interface Section {
@@ -38,6 +42,8 @@ export interface ReportData {
   headline: { label: string; value: number | null; kind: CellKind }[];
   chart?: Chart;
   notes: string[];
+  /** The dates the report covers, used by row links that carry none. */
+  period?: DateRange;
   /** Why there is nothing to show. */
   empty?: string;
 }
