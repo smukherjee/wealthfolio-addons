@@ -5,6 +5,19 @@ All notable changes to the Narration Payees addon (formerly UPI Payees) are docu
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.0.10]
+
+### Added
+- The core app's filter row: search, status, date, account, mode, amount and payee, with Clear all. Export CSV saves the filtered rows.
+
+### Changed
+- The mode buttons are now the Mode filter.
+
+## [0.0.9]
+
+### Changed
+- The table is the data grid the Wealthfolio app uses, with pages of 25, 50, 100 or 200 rows and sorting across all of them.
+
 ## [0.0.8]
 
 ### Added

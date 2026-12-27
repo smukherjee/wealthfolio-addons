@@ -1,7 +1,7 @@
 {
   "id": "narration-payees-addon",
   "name": "Narration Payees",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "Reads UPI, IMPS, NEFT and RTGS narrations from your activities and shows the payee and transaction reference each one names. Read-only: it never writes to your data.",
   "author": "Anonymous",
   "main": "dist/addon.js",

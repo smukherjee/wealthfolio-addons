@@ -1,6 +1,6 @@
 {
   "name": "wealthfolio-narration-payees-addon",
-  "version": "0.0.8",
+  "version": "0.0.10",
   "description": "A Wealthfolio addon that reads payees from bank narrations",
   "type": "module",
   "main": "dist/addon.js",
@@ -18,7 +18,7 @@
     "bundle": "pnpm clean && pnpm build && pnpm package",
     "lint": "tsc --noEmit",
     "type-check": "tsc --noEmit",
-    "test": "node --test src/lib/upi.test.ts src/lib/bank.test.ts"
+    "test": "node --test src/lib/upi.test.ts src/lib/bank.test.ts src/lib/paging.test.ts src/lib/filters.test.ts"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.90.0",
