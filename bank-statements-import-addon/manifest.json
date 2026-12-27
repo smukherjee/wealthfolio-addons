@@ -1,12 +1,12 @@
 {
   "id": "bank-statements-import-addon",
   "name": "Bank Statements Import",
-  "version": "0.1.1",
-  "description": "Import Indian bank statements (CSV and Excel) into a cash account: per-bank layouts detected by header names, user-saved templates, balance-chain verification, duplicate-safe ids.",
+  "version": "0.1.3",
+  "description": "Import CSV and Excel statements from Indian banks with the same steps as Wealthfolio's own import. Reads the payee from UPI, IMPS, NEFT and RTGS narrations and finds rows the account already has.",
   "author": "Sujoy",
   "main": "dist/addon.js",
-  "sdkVersion": "3.8.0",
-  "minWealthfolioVersion": "3.8.0",
+  "sdkVersion": "3.14.1",
+  "minWealthfolioVersion": "3.14.0",
   "enabled": true,
   "contributes": {
     "routes": [
@@ -26,6 +26,16 @@
       ]
     }
   },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.14.1",
+    "@wealthfolio/ui": "^3.14.1",
+    "date-fns": "^4.1.0",
+    "lucide-react": "^1.70.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "recharts": "^3.7.0"
+  },
   "permissions": [
     {
       "category": "accounts",
@@ -33,15 +43,24 @@
         "getAll",
         "create"
       ],
-      "purpose": "List your accounts, and create an INR cash account for a statement import if you don't have one yet."
+      "purpose": "List the accounts a statement can go into, and add an INR cash account when you choose New INR cash account."
     },
     {
       "category": "activities",
       "functions": [
+        "getAll",
         "checkImport",
         "import"
       ],
-      "purpose": "Validate and import the transactions parsed from your bank statements."
+      "purpose": "Read the chosen account's activities to find rows it already has, check the statement's rows, and import them when you click Import."
     }
-  ]
+  ],
+  "keywords": [
+    "wealthfolio",
+    "addon",
+    "bank",
+    "statement",
+    "upi"
+  ],
+  "license": "AGPL-3.0"
 }

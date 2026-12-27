@@ -1,419 +1,287 @@
-import type { ActivityImport } from "@wealthfolio/addon-sdk";
-import * as XLSX from "xlsx";
+// A statement grid and its column map to transactions. Bank profiles and saved
+// templates both resolve to the same map, so one loop serves every bank.
+import { readDateColumn, type DateFormat } from "./dates.ts";
+import { joinWrapped, readNarration } from "./narration.ts";
+import type { PaymentMode } from "./bank.ts";
+import type { Grid } from "./read.ts";
 
-/**
- * Shared statement engine: a cell grid (CSV lines or a SheetJS worksheet)
- * turned into activity rows, driven by a resolved column map (target field ->
- * grid column index). Profiles and user templates both resolve to the same
- * map, so the runtime is format-blind and id-blind to the source bank.
- */
-export type MoneyEncoding = "split" | "signed";
+/** Statement fields a column can hold. */
+export type StatementField =
+  | "date"
+  | "withdrawal"
+  | "deposit"
+  | "amount"
+  | "direction"
+  | "narration"
+  | "balance"
+  | "serial";
 
-/** Resolved column indexes for one layout ("signed" mode uses amount+direction). */
-export interface ResolvedColumns {
-  date: number;
-  deposit?: number;
-  withdrawal?: number;
-  amount?: number;
-  direction?: number;
-  balance?: number | null;
-  comment?: number | null;
-  serial?: number | null;
-}
+/** The grid column of each mapped field. */
+export type ColumnMap = Partial<Record<StatementField, number>>;
 
 export interface ParseOptions {
-  /** First grid line to parse; everything above is statement preamble. */
-  startLine: number;
-  sourceLabel: string;
-  /** ICICI-style: a remark-only grid row continues the narration above it. */
+  /** First grid row to parse; everything above is preamble. */
+  startRow: number;
+  /** One past the last grid row to parse. */
+  endRow?: number;
+  /** A row with only a narration continues the row above it (ICICI). */
   fold: boolean;
-  /** UPI-tail reference ids (ICICI) vs content keys (everything else). */
-  refFromComment: "upi-tail" | "none";
+  /** Take the record ID from the end of a UPI narration (ICICI). */
+  upiTailId: boolean;
+  dateFormat: DateFormat;
+  /** ISO date; statement dates are not in the future. */
+  today: string;
+}
+
+export type CashType = "WITHDRAWAL" | "DEPOSIT";
+
+export interface StatementRow {
+  /** Row number in the file, from 1. */
+  line: number;
+  /** The row as the file has it. */
+  cells: string[];
+  dateText: string;
+  date: string | null;
+  activityType: CashType;
+  /** Positive, with two decimals. */
+  amount: string;
+  narration: string;
+  payee?: string;
+  mode?: PaymentMode;
+  reference?: string;
+  balance?: number;
+  sourceRecordId: string;
+  /** What the file itself has wrong: an unreadable date, or two amounts. */
+  dateError?: string;
+  amountError?: string;
+  warnings: string[];
+}
+
+export interface BalanceCheck {
+  opening: number;
+  closing: number;
+  /** Rows whose balance does not follow from the row before. */
+  breaks: number;
 }
 
 export interface ParsedStatement {
-  rows: ActivityImport[];
+  rows: StatementRow[];
   warnings: string[];
-  transactionCount: number;
-  firstDate?: string;
-  lastDate?: string;
-  openingBalance?: number;
-  closingBalance?: number;
-  totalWithdrawals: number;
-  totalDeposits: number;
+  dateOrder: "DMY" | "MDY";
+  balance?: BalanceCheck;
 }
 
 const BALANCE_TOLERANCE = 0.005;
-const MAX_COMMENT = 500;
+/** Part of the content ID, so it must not change. */
+const MAX_NARRATION = 500;
+const FOOTER = /\b(statement summary|end of statement|generated (on|by)|legends?|computer generated|disclaimer|grand total)\b/i;
+
+const SUMMARY = /\b(total|balance|brought forward|carried forward|b\/f|c\/f)\b/i;
 
 export function normalizeHeader(header: string): string {
   return header.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
-/** RFC 4180-ish line splitter: quoted cells, doubled quotes, no newlines in cells. */
-export function splitCsvLine(line: string): string[] {
-  const cells: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const c = line[i];
-    if (quoted) {
-      if (c === '"') {
-        if (line[i + 1] === '"') {
-          cell += '"';
-          i += 1;
-        } else {
-          quoted = false;
-        }
-      } else {
-        cell += c;
-      }
-    } else if (c === '"') {
-      quoted = true;
-    } else if (c === ",") {
-      cells.push(cell);
-      cell = "";
-    } else {
-      cell += c;
-    }
-  }
-  cells.push(cell);
-  return cells.map((c) => c.trim());
-}
-
-/**
- * Indian date cell to ISO: day-first / or / . separators, an optional leading
- * = (CSV formula-injection escape), an optional hh:mm(:ss) tail, a 4-digit
- * year when it leads (yyyy-m-d) and 2000+ expansion for 2-digit years.
- */
-function toIsoDate(value: string, monthFirst = false): string | null {
-  const cleaned = value.trim().replace(/^=/, "");
-  const match = /^(\d{1,4})[-/\.](\d{1,2})[-/\.](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/.exec(
-    cleaned,
-  );
-  if (!match) return null;
-  const first = match[1];
-  const a = Number(first);
-  const b = Number(match[2]);
-  const c = Number(match[3]);
-  let day: number;
-  let month: number;
-  let yearRaw: number;
-  if (a > 31 || first.length === 4) {
-    yearRaw = a;
-    month = b;
-    day = c;
-  } else if (monthFirst) {
-    month = a;
-    day = b;
-    yearRaw = c;
-  } else {
-    day = a;
-    month = b;
-    yearRaw = c;
-  }
-  const year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-}
-
-
-
-/** Excel date serial (days since 1899-12-30) to ISO; 25569 = 1970-01-01. */
-function serialToIso(serial: number): string {
-  return new Date(Math.round((serial - 25569) * 86400000)).toISOString().slice(0, 10);
-}
-
-/**
- * True when a column's slash/dot dates are MM/DD: some value has a second part
- * above 12 and none has a first part above 12. Ambiguous columns stay DD/MM.
- */
-export function detectMonthFirst(values: string[]): boolean {
-  let dayFirst = false;
-  let monthFirst = false;
-  for (const v of values) {
-    const m = /^=?(\d{1,2})[/.](\d{1,2})[/.]\d{2,4}/.exec(v.trim());
-    if (!m) continue;
-    if (Number(m[1]) > 12) dayFirst = true;
-    if (Number(m[2]) > 12) monthFirst = true;
-  }
-  return monthFirst && !dayFirst;
-}
-
-/** Date-column value: DD/MM text (with time tail), a real Excel serial, or nothing. */
-export function toIsoDateCell(raw: string, monthFirst = false): string | null {
-  const iso = toIsoDate(raw, monthFirst);
-  if (iso) return iso;
-  const serial = Number(raw);
-  if (Number.isInteger(serial) && serial >= 20000 && serial <= 80000) return serialToIso(serial);
-  return null;
-}
-
-/** Indian format: comma thousands separator, dot decimals. Tolerates ₹. */
-export function toNumber(raw: unknown): number | null {
-  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
-  const cleaned = String(raw)
+/** Reads `1,23,456.78`, `₹500`, `(500.00)`, `500.00 Dr` and `500 (Cr)`. */
+export function toNumber(raw: string | undefined): number | null {
+  let text = (raw ?? "")
     .replace(/^=/, "")
-    .replace(/[\s ]*[CD]r\.?$/i, "")
-    .replace(/[,\s₹]/g, "");
-  if (!cleaned) return null;
-  const value = Number(cleaned);
-  return Number.isFinite(value) ? value : null;
+    .replace(/[\s\u00a0]*\(?[CD]r\.?\)?$/i, "")
+    .replace(/^(INR|Rs\.?)/i, "")
+    .replace(/[,\s\u00a0₹"]/g, "");
+  const bracketed = /^\((.+)\)$/.exec(text);
+  if (bracketed) text = `-${bracketed[1]}`;
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(text)) return null;
+  return Number(text);
 }
 
-/** Normalize one spreadsheet cell to the text form the CSV path produces. */
-function cellToText(cell: unknown): string {
-  if (cell instanceof Date) {
-    const isUtcMidnight =
-      cell.getUTCHours() === 0 && cell.getUTCMinutes() === 0 && cell.getUTCSeconds() === 0;
-    const year = isUtcMidnight ? cell.getUTCFullYear() : cell.getFullYear();
-    const month = isUtcMidnight ? cell.getUTCMonth() : cell.getMonth();
-    const day = isUtcMidnight ? cell.getUTCDate() : cell.getDate();
-    return `${day}/${month + 1}/${year}`;
+/** A running balance: `Dr` means overdrawn. */
+function toBalance(raw: string | undefined): number | null {
+  const value = toNumber(raw);
+  return value !== null && /Dr\.?\)?$/i.test((raw ?? "").trim()) ? -value : value;
+}
+
+/** The bank's transaction ID at the end of an ICICI UPI narration. */
+export function upiTailOf(narration: string): string | undefined {
+  const at = narration.lastIndexOf("/");
+  const tail = at < 0 ? "" : narration.slice(at + 1).trim();
+  // Remarks also end up last ("…/RENT MONTHLY"); they repeat every month.
+  return /^[A-Za-z0-9]{12,}$/.test(tail) && (tail.match(/\d/g)?.length ?? 0) >= 8 ? tail : undefined;
+}
+
+interface RawRow {
+  line: number;
+  cells: string[];
+}
+
+interface Money {
+  withdrawal: number;
+  deposit: number;
+}
+
+function moneyOf(cells: string[], columns: ColumnMap): Money {
+  const read = (index: number | undefined) => (index === undefined ? 0 : (toNumber(cells[index]) ?? 0));
+  if (columns.amount === undefined) {
+    return { withdrawal: Math.abs(read(columns.withdrawal)), deposit: Math.abs(read(columns.deposit)) };
   }
-  return cell == null ? "" : String(cell);
+  const value = read(columns.amount);
+  const mark = columns.direction === undefined ? "" : (cells[columns.direction] ?? "").trim();
+  const suffix = /\(?([CD])r\.?\)?$/i.exec((cells[columns.amount] ?? "").trim())?.[1] ?? "";
+  const side = mark || suffix;
+  const out = side ? /^(d|w)/i.test(side) : value < 0;
+  return out ? { withdrawal: Math.abs(value), deposit: 0 } : { withdrawal: 0, deposit: Math.abs(value) };
 }
 
-/** "UPI/BOTTLE LAB/..." → "BOTTLE LAB"; anything else stays whole. */
-export function counterpartyOf(remark: string): string {
-  if (!remark.startsWith("UPI/")) return remark;
-  const parts = remark.split("/").map((p) => p.trim()).filter(Boolean);
-  return parts[1] ?? remark;
-}
-
-/** The UPI narration's last path segment is the transaction id (e.g. ICI2cbc...). */
-export function referenceOf(remark: string): string | undefined {
-  const index = remark.lastIndexOf("/");
-  const tail = index >= 0 ? remark.slice(index + 1).trim() : "";
-  return tail.length >= 6 ? tail : undefined;
-}
-
-/** Read any statement file to a raw grid: SheetJS for Excel, CSV lines otherwise. */
-export async function readStatementGrid(file: File): Promise<unknown[][]> {
-  if (/\.(xls|xlsx|xlsm)$/i.test(file.name)) {
-    const data = new Uint8Array(await file.arrayBuffer());
-    const workbook = XLSX.read(data, { type: "array", cellDates: true });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    if (!sheet) throw new Error("The workbook has no sheets to import.");
-    return XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "" });
-  }
-  const text = await file.text();
-  return text.split(/\r?\n/).map((line) => splitCsvLine(line));
+interface BalanceStep {
+  /** Rows of one day may be listed in any order. */
+  day: string;
+  change: number;
+  balance: number;
 }
 
 /**
- * Core parser. Every profile and every user template resolves to a
- * ResolvedColumns map plus these parse options, so this one loop serves every
- * bank. Balance chaining and deterministic dedupe ids carry the invariants.
+ * Positions whose balance doesn't follow from the one before. Banks sometimes list
+ * a day's rows out of order (ICICI puts both sides of a branch transfer the wrong
+ * way round), so within a day any row that continues the chain may come next.
  */
-export function parseBankGrid(
-  rawGrid: unknown[][],
-  columns: ResolvedColumns,
-  options: ParseOptions,
-): ParsedStatement {
-  const grid = rawGrid.map((row) => (Array.isArray(row) ? row.map(cellToText) : []));
+export function chainBreaks(steps: BalanceStep[]): { breaks: number[]; closing: number | undefined } {
+  const breaks: number[] = [];
+  let previous: number | undefined;
+  for (let start = 0; start < steps.length; ) {
+    let end = start + 1;
+    while (end < steps.length && steps[end].day === steps[start].day) end += 1;
+    const left = Array.from({ length: end - start }, (_, i) => start + i);
+    while (left.length > 0) {
+      const before = previous;
+      const follows = (i: number) =>
+        before === undefined || Math.abs(before + steps[i].change - steps[i].balance) <= BALANCE_TOLERANCE;
+      const at = left.findIndex(follows);
+      const [next] = left.splice(Math.max(at, 0), 1);
+      if (at < 0) breaks.push(next);
+      previous = steps[next].balance;
+    }
+    start = end;
+  }
+  return { breaks, closing: previous };
+}
 
-  // Fold remark-only continuation rows into the transaction above them when
-  // the layout wraps narrations.
-  const records: string[][] = [];
-  for (let i = options.startLine; i < grid.length; i += 1) {
-    const cells = grid[i];
-    const dateText = (cells[columns.date] ?? "").trim();
-    const serial = columns.serial != null ? (cells[columns.serial] ?? "").trim() : "";
-    const moneyEmpty = [columns.deposit, columns.withdrawal, columns.amount]
-      .filter((idx) => idx != null)
-      .every((idx) => !(cells[idx] ?? "").trim());
-    const remark =
-      columns.comment != null && columns.comment >= 0
-        ? (cells[columns.comment] ?? "").trim()
-        : "";
-    if (
-      options.fold &&
-      !dateText &&
-      !serial &&
-      remark &&
-      moneyEmpty &&
-      records.length > 0 &&
-      i >= 0
-    ) {
-      records[records.length - 1][columns.comment ?? 0] =
-        (records[records.length - 1][columns.comment ?? 0] ?? "") + remark;
+function balanceBreaks(rows: RawRow[], columns: ColumnMap): number {
+  let previous: number | null = null;
+  let breaks = 0;
+  for (const { cells } of rows) {
+    const balance = toBalance(cells[columns.balance!]);
+    if (balance === null) continue;
+    const { withdrawal, deposit } = moneyOf(cells, columns);
+    if (previous !== null && Math.abs(previous - withdrawal + deposit - balance) > BALANCE_TOLERANCE) breaks += 1;
+    previous = balance;
+  }
+  return breaks;
+}
+
+/** The table's rows: wrapped narrations joined, preamble and footer left out. */
+function tableRows(grid: Grid, columns: ColumnMap, options: ParseOptions): RawRow[] {
+  const rows: RawRow[] = [];
+  const header = (grid[options.startRow - 1] ?? []).map(normalizeHeader).join("|");
+  const end = Math.min(options.endRow ?? grid.length, grid.length);
+  for (let i = options.startRow; i < end; i += 1) {
+    const cells = [...(grid[i] ?? [])];
+    if (!cells.some((cell) => cell.trim())) continue;
+    const at = (index: number | undefined) => (index === undefined ? "" : (cells[index] ?? "").trim());
+    const date = at(columns.date);
+    if (!/\d/.test(date) && FOOTER.test(cells.join(" "))) break;
+    // Another table's header under this one, such as a list of tax deducted. The
+    // same header again is only a page break.
+    const names = cells.map(normalizeHeader);
+    const isHeader = names.filter(Boolean).length >= 3 && normalizeHeader(date) && !/\d/.test(cells.join(""));
+    if (isHeader && names.join("|") !== header) break;
+    const { withdrawal, deposit } = moneyOf(cells, columns);
+    const last = rows.at(-1);
+    if (options.fold && !date && !at(columns.serial) && at(columns.narration) && !withdrawal && !deposit && last) {
+      last.cells[columns.narration!] = (last.cells[columns.narration!] ?? "") + at(columns.narration);
       continue;
     }
-    records.push(cells);
+    // Rules such as `*****`, repeated headers and lines that move no money.
+    if (!withdrawal && !deposit) continue;
+    // Totals under or between pages. Any other undated money is an error to fix.
+    if (!/\d/.test(date) && (!at(columns.narration) || SUMMARY.test(cells.join(" ")))) continue;
+    rows.push({ line: i + 1, cells });
   }
+  return rows;
+}
 
-  const rows: ActivityImport[] = [];
+export function parseStatement(grid: Grid, columns: ColumnMap, options: ParseOptions): ParsedStatement {
   const warnings: string[] = [];
-  // Direction probe: web CSV exports commonly run newest-first, which fails a
-  // forward balance chain. When a balance column exists, try both orders and
-  // parse chronologically in the one that verifies.
-  if (columns.balance != null && columns.balance >= 0) {
-    const balColumn = columns.balance as number;
-    const chainMismatches = (seq: string[][]): number => {
-      let previous: number | null = null;
-      let mismatches = 0;
-      let checked = 0;
-      for (const cells of seq) {
-        const balText = String(cells[balColumn] ?? "").trim();
-        const balText2 = balText;
-        const balValue = toNumber(balText2);
-        if (balValue === null) continue;
-        checked += 1;
-        const wd = columns.withdrawal != null ? (toNumber(cells[columns.withdrawal] ?? "") ?? 0) : 0;
-        const dp = columns.deposit != null ? (toNumber(cells[columns.deposit] ?? "") ?? 0) : 0;
-        const balIsDr = /Dr\.?$/i.test(balText2);
-        const value = balIsDr ? -balValue : balValue;
-        if (previous !== null && Math.abs(previous - wd + dp - value) > BALANCE_TOLERANCE) {
-          mismatches += 1;
-        }
-        previous = value;
-      }
-      return checked > 1 && mismatches >= checked - 1 && checked >= 4 ? mismatches + 1000 : mismatches;
-    };
-    let forward = chainMismatches(records);
-    if (forward > 0) {
-      const reversedCount = chainMismatches([...records].slice().reverse());
-      if (reversedCount < forward) {
-        records.reverse();
-        forward = reversedCount;
-        warnings.push(
-          "Rows ran newest-first; parsed chronologically so the balance chain verifies.",
-        );
-      }
-    }
+  const raw = tableRows(grid, columns, options);
+
+  // Many banks list the newest row first; the balances show which way it runs.
+  if (columns.balance !== undefined) {
+    const forward = balanceBreaks(raw, columns);
+    if (forward > 0 && balanceBreaks([...raw].reverse(), columns) < forward) raw.reverse();
   }
 
+  const column = readDateColumn(
+    raw.map(({ cells }) => cells[columns.date ?? -1] ?? ""),
+    options.dateFormat,
+    options.today,
+  );
+  warnings.push(...column.warnings);
 
-  // UPI references are not unique by themselves: a debit and its reversal can
-  // share one id. Differing repeats get a deterministic `#n` suffix; identical
-  // repeats stay distinct in dedupe terms only via the suffix as well, which
-  // the QIF work showed is correct: the statement books both.
-  const repeatedRefs = new Map<string, { count: number; lastType: string; lastAmount: string }>();
-  const seenContent = new Map<string, number>();
-  let transactionCount = 0;
-  let totalWithdrawals = 0;
-  let totalDeposits = 0;
-  let previousBalance: number | null = null;
-  let openingBalance: number | undefined;
-  let closingBalance: number | undefined;
-  let firstDate: string | undefined;
-  let lastDate: string | undefined;
-  const monthFirst = detectMonthFirst(records.map((cells) => cells[columns.date] ?? ""));
-  if (monthFirst) warnings.push("Dates read as MM/DD/YY (inferred from the column).");
-  for (const cells of records) {
-    const dateRaw = (cells[columns.date] ?? "").trim();
-    if (!dateRaw) continue; // padding rows
-    transactionCount += 1;
-    const isoDate = toIsoDateCell(dateRaw, monthFirst);
-    if (!isoDate) {
-      warnings.push(`Row ${transactionCount}: unrecognized date, skipped.`);
-      continue;
-    }
-
-    let deposit = columns.deposit != null ? (toNumber(cells[columns.deposit] ?? "") ?? 0) : 0;
-    let withdrawal = columns.withdrawal != null ? (toNumber(cells[columns.withdrawal] ?? "") ?? 0) : 0;
-    if (columns.amount != null) {
-      const value = toNumber(cells[columns.amount] ?? "") ?? 0;
-      let negative = value < 0;
-      if (columns.direction != null) {
-        const mark = (cells[columns.direction] ?? "").trim().toUpperCase();
-        if (/^(DR|D|DEBIT)$/.test(mark)) negative = true;
-        else if (/^(CR|C|CREDIT)$/.test(mark) || mark === "") negative = false;
-      }
-      if (negative) withdrawal = Math.abs(value);
-      else deposit = Math.abs(value);
-    }
-
-    const balanceText =
-      columns.balance != null && columns.balance >= 0
-        ? String(cells[columns.balance] ?? "").trim()
-        : "";
-    // A passbook balance suffix carries the sign: Dr. is overdrawn, Cr. normal.
-    const balanceIsDr = /[CD]r\.?$/i.test(balanceText) && /Dr\.?$/i.test(balanceText);
-    const balance = balanceText ? toNumber(balanceText) : null;
-    const signedBalance = balance === null ? null : balanceIsDr ? -balance : balance;
-    const remark =
-      columns.comment != null && columns.comment >= 0
-        ? (cells[columns.comment] ?? "").trim()
-        : "";
-    const serial =
-      columns.serial != null && columns.serial >= 0
-        ? (cells[columns.serial] ?? "").trim()
-        : String(transactionCount);
-
-    if (withdrawal === 0 && deposit === 0) continue; // memo rows move no money
-    if (withdrawal > 0 && deposit > 0) {
-      warnings.push(
-        `Row ${serial}: both a withdrawal and a deposit; treated as a withdrawal. Check this one after import.`,
-      );
-    }
-
-    if (signedBalance !== null) {
-      if (previousBalance !== null) {
-        const expected = previousBalance - withdrawal + deposit;
-        if (Math.abs(expected - signedBalance) > BALANCE_TOLERANCE) {
-          warnings.push(
-            `Row ${serial}: balance does not chain (expected ${expected.toFixed(2)}). A transaction may be missing or rows may be out of order.`,
-          );
-        }
-      } else {
-        openingBalance = signedBalance + withdrawal - deposit;
-      }
-      previousBalance = signedBalance;
-      closingBalance = signedBalance;
-    }
-
-    if (!firstDate || isoDate < firstDate) firstDate = isoDate;
-    if (!lastDate || isoDate > lastDate) lastDate = isoDate;
-    if (withdrawal > 0) totalWithdrawals = Math.round((totalWithdrawals + withdrawal) * 100) / 100;
-    if (deposit > 0) totalDeposits = Math.round((totalDeposits + deposit) * 100) / 100;
-
-    const commentSource = remark || `Row ${serial}`;
-    const activityType = withdrawal > 0 ? "WITHDRAWAL" : "DEPOSIT";
-    const amount = (withdrawal > 0 ? withdrawal : deposit).toFixed(2);
-    let sourceId: string | undefined;
-    if (options.refFromComment === "upi-tail" && remark) {
-      const reference = referenceOf(remark);
-      if (reference) {
-        const seen = repeatedRefs.get(reference);
-        const differs =
-          seen !== undefined && (seen.lastType !== activityType || seen.lastAmount !== amount);
-        const count = (seen?.count ?? 0) + 1;
-        repeatedRefs.set(reference, { count, lastType: activityType, lastAmount: amount });
-        if (seen === undefined || differs) sourceId = differs ? `${reference}#${count}` : reference;
-      }
-    }
-    if (!sourceId) {
-      // Content key: type|date|amount|comment, `#n` for exact repeats.
-      const base = [activityType, isoDate, amount, commentSource].join("|");
-      const count = (seenContent.get(base) ?? 0) + 1;
-      seenContent.set(base, count);
-      sourceId = `bank:${base}${count === 1 ? "" : `#${count}`}`;
-    }
-    rows.push({
-      accountId: "",
-      activityType,
-      date: isoDate,
-      currency: "INR",
-      symbol: "",
-      amount,
-      comment: commentSource.slice(0, MAX_COMMENT),
-      sourceRecordId: sourceId,
-      isValid: true,
-      isDraft: false,
-    });
-  }
-
-  return {
-    rows,
-    warnings,
-    transactionCount,
-    firstDate,
-    lastDate,
-    openingBalance,
-    closingBalance,
-    totalWithdrawals,
-    totalDeposits,
+  const usedIds = new Map<string, number>();
+  const takeId = (base: string): string => {
+    const count = (usedIds.get(base) ?? 0) + 1;
+    usedIds.set(base, count);
+    return count === 1 ? base : `${base}#${count}`;
   };
+
+  const steps: Array<BalanceStep & { index: number }> = [];
+  const rows = raw.map(({ line, cells }, index): StatementRow => {
+    const dateText = (cells[columns.date ?? -1] ?? "").trim();
+    const date = column.dates[index];
+    const { withdrawal, deposit } = moneyOf(cells, columns);
+    const activityType: CashType = withdrawal > 0 ? "WITHDRAWAL" : "DEPOSIT";
+    const amount = (withdrawal || deposit).toFixed(2);
+    const text = columns.narration === undefined ? "" : (cells[columns.narration] ?? "").trim();
+    const serial = columns.serial === undefined ? "" : (cells[columns.serial] ?? "").trim();
+    const rowBalance = columns.balance === undefined ? null : toBalance(cells[columns.balance]);
+    if (rowBalance !== null) {
+      steps.push({ index, day: date ?? dateText, change: deposit - withdrawal, balance: rowBalance });
+    }
+
+    const narration = text.slice(0, MAX_NARRATION);
+    const tail = options.upiTailId ? upiTailOf(text) : undefined;
+    // The ID uses the narration exactly as earlier versions stored it.
+    const content = `bank:${activityType}|${date ?? dateText}|${amount}|${text || `Row ${serial || index + 1}`}`;
+    const read = readNarration(text);
+    return {
+      line,
+      cells,
+      dateText,
+      date,
+      activityType,
+      amount,
+      narration: joinWrapped(narration),
+      payee: read.payee,
+      mode: read.mode,
+      reference: read.reference ?? tail,
+      balance: rowBalance ?? undefined,
+      sourceRecordId: takeId(tail ?? content),
+      dateError: date ? undefined : dateText ? `"${dateText}" is not a date.` : "The date is missing.",
+      amountError:
+        withdrawal > 0 && deposit > 0
+          ? "The row has both a withdrawal and a deposit. Set the type and amount."
+          : undefined,
+      warnings: [],
+    };
+  });
+
+  const chain = chainBreaks(steps);
+  for (const at of chain.breaks) {
+    rows[steps[at].index].warnings.push("The balance doesn't follow from the row before. A row may be missing.");
+  }
+  const balance =
+    chain.closing === undefined
+      ? undefined
+      : { opening: steps[0].balance - steps[0].change, closing: chain.closing, breaks: chain.breaks.length };
+
+  return { rows, warnings, dateOrder: column.order, balance };
 }

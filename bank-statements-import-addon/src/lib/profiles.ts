@@ -1,9 +1,8 @@
-
 /**
  * Built-in layouts. Each lists candidate header names (normalized lowercase,
  * no punctuation) per target column, in priority order; the detector anchors
  * on names, never positions, so exports that insert, reorder or drop columns
- * keep parsing. All five shapes come from real files.
+ * keep parsing. The shapes come from real files.
  */
 export interface BankProfile {
   id: string;
@@ -14,75 +13,86 @@ export interface BankProfile {
   withdrawal: string[];
   deposit: string[];
   balance?: string[];
-  comment: string[];
+  narration: string[];
   serial?: string[];
   /** A remark-only grid row continues the narration above (ICICI Jasper wrap). */
   fold: boolean;
-  /** UPI-tail narration ids (ICICI) vs content keys for dedupe. */
-  refFromComment: "upi-tail" | "none";
+  /** Record IDs come from the end of UPI narrations (ICICI), else from the row's content. */
+  upiTailId: boolean;
 }
-
 
 export const BUILTIN_PROFILES: BankProfile[] = [
   {
+    id: "hdfc-acct",
+    label: "HDFC account statement",
+    hint: "Date, Narration, Chq./Ref.No., Withdrawal Amt., Deposit Amt., Closing Balance",
+    date: ["date"],
+    withdrawal: ["withdrawalamt"],
+    deposit: ["depositamt"],
+    balance: ["closingbalance"],
+    narration: ["narration"],
+    fold: false,
+    upiTailId: false,
+  },
+  {
     id: "icici-op",
-    label: "ICICI Op transaction history (CSV or Excel)",
-    hint: "Transaction Remarks + Withdrawal/Deposit Amount(INR) + Balance",
+    label: "ICICI transaction history",
+    hint: "Transaction Date, Transaction Remarks, Withdrawal and Deposit Amount (INR), Balance",
     date: ["transactiondate", "valuedate"],
     withdrawal: ["withdrawalamountinr", "withdrawalamount", "withdrawal"],
     deposit: ["depositamountinr", "depositamount", "deposit"],
     balance: ["balanceinr", "balanceamount", "balance"],
-    comment: ["transactionremarks", "remarks", "narration", "description"],
+    narration: ["transactionremarks", "remarks", "narration", "description"],
     serial: ["sno", "srlno"],
     fold: true,
-    refFromComment: "upi-tail",
+    upiTailId: true,
   },
   {
     id: "txnvalue-nobalance",
-    label: "Txn/Value Date + Debit/Credit (no balance)",
-    hint: "Txn Date, Cheque No, Description, Branch Code (Axis-style CSV)",
+    label: "Axis account statement",
+    hint: "Txn Date, Description, Debit, Credit, with no balance",
     date: ["txndate"],
     withdrawal: ["debit", "withdrawal"],
     deposit: ["credit", "deposit"],
-    comment: ["description", "remarks", "particulars", "narration"],
+    narration: ["description", "remarks", "particulars", "narration"],
     fold: false,
-    refFromComment: "none",
+    upiTailId: false,
   },
   {
     id: "srl-drcr-bal",
-    label: "Tran Date + DR/CR + BAL",
-    hint: "SRL NO, CHQNO, PARTICULARS (Canara-style xls)",
+    label: "Canara account statement",
+    hint: "Tran Date, Particulars, DR, CR, BAL",
     date: ["trandate", "transactiondate", "txndate"],
     withdrawal: ["dr", "debit"],
     deposit: ["cr", "credit"],
     balance: ["bal", "balance"],
-    comment: ["particulars", "remarks", "narration", "description"],
+    narration: ["particulars", "remarks", "narration", "description"],
     serial: ["srlno", "srno"],
     fold: false,
-    refFromComment: "none",
+    upiTailId: false,
   },
   {
     id: "txndate-wd-dp-bal",
-    label: "Transaction Date + Withdrawal/Deposit/Balance",
-    hint: "Cheque Number + Narration columns (SBI-style CSV)",
+    label: "SBI statement (CSV)",
+    hint: "Transaction Date, Narration, Withdrawal, Deposit, Balance",
     date: ["transactiondate", "txndate"],
     withdrawal: ["withdrawal", "debit"],
     deposit: ["deposit", "credit"],
     balance: ["balance"],
-    comment: ["narration", "remarks", "description"],
+    narration: ["narration", "remarks", "description"],
     fold: false,
-    refFromComment: "none",
+    upiTailId: false,
   },
   {
     id: "srno-drcr-bal",
-    label: "Sr No + Date + Debit/Credit/Balance",
-    hint: "Date d/mm/yy + UPI-style Remarks",
+    label: "SBI statement (Excel)",
+    hint: "Date, Details or Remarks, Debit, Credit, Balance",
     date: ["date", "txndate", "transactiondate"],
     withdrawal: ["debit", "withdrawalamount", "withdrawal"],
     deposit: ["credit", "depositamount", "deposit"],
     balance: ["balanceamount", "balance"],
-    comment: ["remarks", "description", "narration"],
+    narration: ["remarks", "description", "narration", "details", "particulars", "transactiondetails"],
     fold: false,
-    refFromComment: "none",
+    upiTailId: false,
   },
 ];

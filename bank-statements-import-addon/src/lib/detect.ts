@@ -1,153 +1,83 @@
-import { normalizeHeader } from "./engine";
-import type { UserTemplate } from "./templates";
+// Finds the header row and the layout by header names, wherever they sit.
+import type { ColumnMap, StatementField } from "./engine.ts";
+import type { BankProfile } from "./profiles.ts";
+import type { Grid } from "./read.ts";
+import { headersOf, templateColumns, type UserTemplate } from "./templates.ts";
 
-/**
- * Detection anchors on header NAMES wherever they sit in the sheet: every
- * non-empty row of the first 100 is scored against each builtin profile's
- * candidate names and each saved template's stored header signature, and the
- * earliest best match wins. Position is derived at runtime, never stored.
- */
 export interface Detection {
   kind: "profile" | "template";
   id: string;
-  label: string;
-  hint: string;
-  headerIndex: number;
-  /** Matched header names over the profile's total vocabulary. */
-  score: number;
-  maxScore: number;
+  headerRow: number;
+  columns: ColumnMap;
 }
 
-interface ProfileVocab {
-  id: string;
-  label: string;
-  hint: string;
-  date: string[];
-  withdrawal: string[];
-  deposit: string[];
-  balance?: string[];
-  comment: string[];
-  serial?: string[];
+const FIELDS = ["date", "withdrawal", "deposit", "balance", "narration", "serial"] as const;
+const HEADER_SEARCH_ROWS = 100;
+
+export function profileColumns(profile: BankProfile, headers: string[]): ColumnMap | null {
+  const map: ColumnMap = {};
+  for (const field of FIELDS) {
+    const name = profile[field]?.find((candidate) => headers.includes(candidate));
+    if (name) map[field] = headers.indexOf(name);
+  }
+  return map.date !== undefined && map.withdrawal !== undefined && map.deposit !== undefined ? map : null;
 }
 
-const MANDATORY = (profile: ProfileVocab): string[] => [
-  ...profile.date.slice(0, 1),
-  ...profile.withdrawal.slice(0, 1),
-  ...profile.deposit.slice(0, 1),
+/** The best match in the first rows. A saved template wins over a profile. */
+export function detectLayout(grid: Grid, profiles: BankProfile[], templates: UserTemplate[]): Detection | null {
+  let best: (Detection & { score: number }) | null = null;
+  const offer = (candidate: Detection & { score: number }) => {
+    if (!best || candidate.score > best.score) best = candidate;
+  };
+  for (let row = 0; row < Math.min(grid.length, HEADER_SEARCH_ROWS); row += 1) {
+    const headers = headersOf(grid, row);
+    if (headers.filter(Boolean).length < 3) continue;
+    for (const template of templates) {
+      const signature = template.headers.filter(Boolean);
+      const present = signature.filter((name) => headers.includes(name)).length;
+      const columns = signature.length && present / signature.length >= 0.8 ? templateColumns(template, headers) : null;
+      if (columns) offer({ kind: "template", id: template.id, headerRow: row, columns, score: 100 + present / signature.length });
+    }
+    for (const profile of profiles) {
+      // The first name of each is the one that tells the layouts apart.
+      const own = [profile.date[0], profile.withdrawal[0], profile.deposit[0]].every((name) => headers.includes(name));
+      const columns = own ? profileColumns(profile, headers) : null;
+      if (!columns) continue;
+      const wanted = FIELDS.filter((field) => profile[field]).length;
+      const score = Object.keys(columns).length;
+      if (score >= wanted - 1) offer({ kind: "profile", id: profile.id, headerRow: row, columns, score });
+    }
+  }
+  if (!best) return null;
+  const { score: _score, ...detection } = best as Detection & { score: number };
+  return detection;
+}
+
+const GUESSES: Array<[StatementField, RegExp]> = [
+  ["date", /^(txn|tran|transaction|posting|post|book)?date$|^date/],
+  ["withdrawal", /^(withdrawal|debit|dr$|paidout|moneyout)/],
+  ["deposit", /^(deposit|credit|cr$|paidin|moneyin)/],
+  ["amount", /^(transaction|txn)?amount/],
+  ["direction", /^(drcr|crdr|debitcredit|creditdebit|type|transactiontype)$/],
+  ["narration", /narration|remark|description|particular|detail/],
+  ["balance", /balance|^bal$/],
 ];
 
-const normalizeRow = (row: unknown[]): string[] =>
-  (row ?? []).map((cell) => normalizeHeader(String(cell ?? "")));
-
-/** A builtin profile score for one row: how many of its vocabulary names appear. */
-function profileScoreRow(profile: ProfileVocab, cells: string[]): { score: number; max: number } {
-  const targets: string[][] = [
-    profile.date,
-    profile.withdrawal,
-    profile.deposit,
-    ...(profile.balance ? [profile.balance] : []),
-    profile.comment,
-    ...(profile.serial ? [profile.serial] : []),
-  ];
-  let score = 0;
-  let max = 0;
-  for (const candidates of targets) {
-    max += 1;
-    if (candidates.some((name) => cells.includes(name))) score += 1;
-  }
-  return { score, max };
-}
-
-function templateScoreRow(template: UserTemplate, cells: string[]): number {
-  const signature = template.headers.filter(Boolean);
-  if (!signature.length) return 0;
-  let hits = 0;
-  for (const name of signature) {
-    if (cells.includes(name)) hits += 1;
-  }
-  // Fraction of the anchor signature present in this row.
-  return hits / signature.length;
-}
-
-export function detectLayout(
-  grid: unknown[][],
-  profiles: ProfileVocab[],
-  templates: UserTemplate[],
-): Detection | null {
-  let best: Detection | null = null;
-  for (let i = 0; i < Math.min(grid.length, 100); i += 1) {
-    const cells = normalizeRow(grid[i] ?? []);
-    if (!cells.filter(Boolean).length) continue;
-    for (const profile of profiles) {
-      const { score, max } = profileScoreRow(profile, cells);
-      const mandatory = MANDATORY(profile).every((name) => cells.includes(name));
-      if (!mandatory || score < max - 1) continue;
-      const candidate: Detection = {
-        kind: "profile",
-        id: profile.id,
-        label: profile.label,
-        hint: profile.hint,
-        headerIndex: i,
-        score,
-        maxScore: max,
-      };
-      if (!best || candidate.score > best.score || (candidate.score === best.score && best.kind === "template")) {
-        best = candidate;
-      }
+/** The likeliest header row and columns of a layout nothing recognized. */
+export function guessLayout(grid: Grid): { headerRow: number; columns: ColumnMap } {
+  let best: { headerRow: number; columns: ColumnMap } = { headerRow: 0, columns: {} };
+  for (let row = 0; row < Math.min(grid.length, HEADER_SEARCH_ROWS); row += 1) {
+    const headers = headersOf(grid, row);
+    const columns: ColumnMap = {};
+    for (const [field, pattern] of GUESSES) {
+      const index = headers.findIndex((name, i) => pattern.test(name) && !Object.values(columns).includes(i));
+      if (index >= 0) columns[field] = index;
     }
-    for (const template of templates) {
-      const ratio = templateScoreRow(template, cells);
-      if (ratio < 0.8) continue;
-      const mandatoryNamed = [template.columns.date, template.columns.withdrawal, template.columns.deposit]
-        .every((name) => cells.includes(normalizeHeader(name)));
-      if (!mandatoryNamed) continue;
-      const candidate: Detection = {
-        kind: "template",
-        id: template.id,
-        label: template.name,
-        hint: "Saved layout",
-        headerIndex: i,
-        score: Math.round(ratio * 100),
-        maxScore: 100,
-      };
-      if (!best || candidate.score >= best.score * 0.9) best = candidate;
-      continue;
+    if (columns.withdrawal !== undefined && columns.deposit !== undefined) {
+      delete columns.amount;
+      delete columns.direction;
     }
+    if (Object.keys(columns).length > Object.keys(best.columns).length) best = { headerRow: row, columns };
   }
   return best;
-}
-
-/** Column indexes for the detected profile, resolved from the anchor row's names. */
-export function resolveProfileColumns(
-  profile: ProfileVocab,
-  grid: unknown[][],
-  headerIndex: number,
-): {
-  date: number;
-  withdrawal: number;
-  deposit: number;
-  balance: number | null;
-  comment: number | null;
-  serial: number | null;
-} | null {
-  const cells = normalizeRow(grid[headerIndex] ?? []);
-  const idx = (names: string[]): number => {
-    for (const name of names) {
-      const i = cells.indexOf(name);
-      if (i >= 0) return i;
-    }
-    return -1;
-  };
-  const date = idx(profile.date);
-  const withdrawal = idx(profile.withdrawal);
-  const deposit = idx(profile.deposit);
-  if (date < 0 || withdrawal < 0 || deposit < 0) return null;
-  return {
-    date,
-    withdrawal,
-    deposit,
-    balance: profile.balance ? idx(profile.balance) : null,
-    comment: idx(profile.comment),
-    serial: profile.serial ? idx(profile.serial) : null,
-  };
 }

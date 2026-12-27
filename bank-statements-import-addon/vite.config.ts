@@ -8,10 +8,12 @@ import { defineConfig } from "vite";
 const hostProvidedDependencies = [
   "@tanstack/react-query",
   "@wealthfolio/addon-sdk",
+  "@wealthfolio/addon-sdk/goal-progress",
   "@wealthfolio/addon-sdk/host-api",
   "@wealthfolio/addon-sdk/host-dependencies",
   "@wealthfolio/addon-sdk/manifest",
   "@wealthfolio/addon-sdk/permissions",
+  "@wealthfolio/addon-sdk/query-keys",
   "@wealthfolio/addon-sdk/types",
   "@wealthfolio/addon-sdk/utils",
   "@wealthfolio/ui",
