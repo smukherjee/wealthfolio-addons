@@ -150,18 +150,6 @@
   flex-direction: column;
   gap: 0.5rem;
 }
-.mr-table .mr-linked {
-  cursor: pointer;
-}
-.mr-table .mr-linked a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--border);
-  text-underline-offset: 0.2em;
-}
-.mr-table .mr-linked:hover a {
-  text-decoration-color: currentColor;
-}
 .mr-table .mr-section th {
   font-weight: 600;
   padding-top: 1rem;
@@ -339,4 +327,27 @@
   .mr-chart-columns .mr-mark:nth-child(even) .mr-mark-label {
     display: none;
   }
+}
+
+.mr-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mr-cell.mr-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.mr-cell a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 0.2em;
+}
+.mr-cell a:hover {
+  text-decoration-color: currentColor;
+}
+.mr-filtered {
+  margin: 0;
+  font-weight: 600;
 }

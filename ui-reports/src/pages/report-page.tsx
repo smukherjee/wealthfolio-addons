@@ -28,9 +28,9 @@ import {
   TableRow,
   useDateFormatting,
 } from "@wealthfolio/ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toCsv } from "../lib/csv";
-import { hrefFor } from "../lib/links";
+import { flatten, type GridState, isFiltered, NEW_GRID, filterRows, sortRows } from "../lib/grid";
 import type { Column, ReportData, Row } from "../lib/model";
 import { type ComparisonId, comparisonRanges, type DateRange, type PeriodId, periodRange, recentMonths } from "../lib/periods";
 import { defaultCategories } from "../lib/spending";
@@ -40,6 +40,7 @@ import { type Environment, last12Months, loadOptions, loadReport } from "../repo
 import { HOME } from "./app";
 import { Chart } from "./chart";
 import { useCellFormat, useMonthLabel, yearStartMonth } from "./format";
+import { ReportGrid } from "./grid/report-grid";
 import type { Preferences } from "./preferences";
 
 const PERIODS: [PeriodId, string][] = [
@@ -58,6 +59,7 @@ const COMPARISONS: [ComparisonId, string][] = [
   ["last-year", "Last financial year and the year before"],
 ];
 
+const MOST_GROUP_TOTALS = 8;
 const isNumeric = (c: Column) => c.kind !== "text" && c.kind !== "date";
 
 // Kept while the addon is loaded, so coming back from a row's page restores the filters.
@@ -139,38 +141,12 @@ function Choice<T extends string>({
   );
 }
 
-function ReportTable({ data, format }: { data: ReportData; format: ReturnType<typeof useCellFormat>["format"] }) {
-  const cell = (row: Row, column: Column, first: boolean) => {
-    const value = row.cells[column.key];
-    const tone =
-      column.kind === "gain" && typeof value === "number" && value !== 0 ? (value > 0 ? " mr-gain" : " mr-loss") : "";
-    return (
-      <TableCell key={column.key} className={`${isNumeric(column) ? "mr-num" : column.kind === "date" ? "mr-nowrap" : ""}${tone}`}>
-        {first && row.link ? (
-          <a href={hrefFor(row.link, data.period)}>{format(value, column.kind)}</a>
-        ) : (
-          format(value, column.kind)
-        )}
-      </TableCell>
-    );
-  };
-  const line = (row: Row, className = "") => (
-    <TableRow
-      key={row.id}
-      className={`${className}${row.depth ? " mr-child" : ""}${row.link ? " mr-linked" : ""}`}
-      // The first cell holds the real link; a click elsewhere in the row follows it.
-      onClick={
-        row.link
-          ? (event) => {
-              const target = event.target as Element;
-              if (!target.closest("a")) event.currentTarget.querySelector("a")?.click();
-            }
-          : undefined
-      }
-    >
-      {data.columns.map((c, i) => cell(row, c, i === 0))}
-    </TableRow>
-  );
+/** The report's own totals, which the column filters do not change. */
+function ReportTotals({ data, format }: { data: ReportData; format: ReturnType<typeof useCellFormat>["format"] }) {
+  const groups = data.sections.flatMap((s) => (s.total ? [{ title: s.title, row: s.total }] : []));
+  // Many groups would be a second report; filter the grid by group for those.
+  const rows = [...(groups.length <= MOST_GROUP_TOTALS ? groups : []), ...(data.total ? [{ title: undefined, row: data.total }] : [])];
+  if (rows.length === 0) return null;
   return (
     <Card className="mr-table">
       <Table>
@@ -183,20 +159,18 @@ function ReportTable({ data, format }: { data: ReportData; format: ReturnType<ty
             ))}
           </TableRow>
         </TableHeader>
-        {data.sections.map((section, i) => (
-          <TableBody key={section.title ?? i}>
-            {section.title && (
-              <TableRow className="mr-section">
-                <TableHead colSpan={data.columns.length} scope="colgroup">
-                  {section.title}
-                </TableHead>
-              </TableRow>
-            )}
-            {section.rows.map((row) => line(row))}
-            {section.total && line(section.total, "mr-subtotal")}
-          </TableBody>
-        ))}
-        {data.total && <TableFooter>{line(data.total, "mr-total")}</TableFooter>}
+        <TableFooter>
+          {rows.map(({ title, row }) => (
+            <TableRow key={`${title}-${row.id}`} className="mr-total">
+              {data.columns.map((c, i) => (
+                <TableCell key={c.key} className={isNumeric(c) ? "mr-num" : ""}>
+                  {i === 0 && title ? `${title}: ` : ""}
+                  {format(row.cells[c.key] ?? null, c.kind)}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableFooter>
       </Table>
     </Card>
   );
@@ -241,6 +215,7 @@ export function ReportPage({
   const saved = remembered.get(filterKey) ?? view?.filters ?? {};
   // A view keeps its own categories; otherwise they are the report's.
   const [viewCategories, setViewCategories] = useState(saved.categories);
+  const [gridState, setGridState] = useState<GridState>(saved.grid ?? NEW_GRID);
   const [period, setPeriod] = useState<PeriodId>(saved.period ?? report.period ?? "this-month");
   const [budgetMonth, setBudgetMonth] = useState(saved.budgetMonth ?? env.today.slice(0, 7));
   const [picked, setPicked] = useState(saved.picked ?? "");
@@ -248,7 +223,7 @@ export function ReportPage({
     () => saved.custom ?? periodRange("this-year", env.today, startMonth),
   );
   const [comparison, setComparison] = useState<ComparisonId>(saved.comparison ?? "month-to-date");
-  remembered.set(filterKey, { period, custom, comparison, budgetMonth, picked, categories: viewCategories });
+  remembered.set(filterKey, { period, custom, comparison, budgetMonth, picked, categories: viewCategories, grid: gridState });
 
   const monthShort = useMonthLabel("short");
   const monthLong = useMonthLabel("long");
@@ -313,6 +288,19 @@ export function ReportPage({
   const starred = preferences.favorites.includes(report.id);
   const canStar = report.id !== "monthly";
   const starLabel = starred ? "Remove from My favorites" : "Add to My favorites";
+  const flat = useMemo(() => data && flatten(data), [data]);
+  // With a filter or sort on, the file holds what the grid shows, on every page.
+  const csv = () => {
+    if (!data || !flat) return "";
+    if (!isFiltered(gridState) && gridState.sort.length === 0) return csvOf(data);
+    const rows = sortRows(filterRows(flat.columns, flat.rows, gridState), gridState.sort);
+    return csvOf({
+      ...data,
+      columns: flat.columns,
+      sections: [{ rows: rows.map((r) => ({ id: r.id, cells: r.values })) }],
+      total: undefined,
+    });
+  };
   const chosen = (categoryList.data ?? []).filter((c) => selected.includes(c.categoryId)).map((c) => c.name);
 
   const save = (name: string) => {
@@ -323,6 +311,7 @@ export function ReportPage({
       budgetMonth: report.filter === "month" && budgetMonth !== env.today.slice(0, 7) ? budgetMonth : undefined,
       picked: report.pick ? choice : undefined,
       categories: needsCategories ? selected : undefined,
+      grid: gridState,
     };
     update({
       views: saveView(preferences.views, {
@@ -340,7 +329,7 @@ export function ReportPage({
     if (!data) return;
     try {
       const suffix = report.id === "monthly" ? month : report.filter === "period" ? `${range.start}-to-${range.end}` : report.filter === "month" ? budgetMonth : env.today;
-      await ctx.api.files.openSaveDialog(csvOf(data), `${report.id}-${suffix}.csv`);
+      await ctx.api.files.openSaveDialog(csv(), `${report.id}-${suffix}.csv`);
     } catch (err) {
       ctx.api.logger.error(`Report export failed: ${String(err)}`);
       ctx.api.toast.error("Could not save the report.");
@@ -488,7 +477,18 @@ export function ReportPage({
                   ))}
                 </dl>
                 {data.chart && <Chart chart={data.chart} format={(v) => format(v, "money")} compact={compact} />}
-                <ReportTable data={data} format={format} />
+                {flat && (
+                  <ReportGrid
+                    key={flat.columns.map((c) => c.key).join()}
+                    data={data}
+                    columns={flat.columns}
+                    rows={flat.rows}
+                    state={gridState}
+                    onChange={(patch) => setGridState((current) => ({ ...current, ...patch }))}
+                    format={format}
+                  />
+                )}
+                <ReportTotals data={data} format={format} />
                 <ul className="mr-notes">
                   {data.notes.map((note) => (
                     <li key={note}>{note}</li>

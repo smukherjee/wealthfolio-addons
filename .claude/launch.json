@@ -1,0 +1,35 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui-reports-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "ui-reports",
+        "preview"
+      ],
+      "port": 4319
+    },
+    {
+      "name": "bank-import-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "bank-statements-import-addon",
+        "preview"
+      ],
+      "port": 4320
+    },
+    {
+      "name": "stock-research-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "stock-research-addon",
+        "preview"
+      ],
+      "port": 4321
+    }
+  ]
+}

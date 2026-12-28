@@ -1,0 +1,128 @@
+{
+  "id": "stock-research",
+  "name": "Stock Research",
+  "version": "0.0.11",
+  "description": "Charts and figures for each holding, screens across your holdings and an X-ray of your portfolio, what your property and other assets cost and earned, plus links to Screener, TradingView and Zerodha. Read-only: it never changes your data.",
+  "author": "Sujoy",
+  "main": "dist/addon.js",
+  "sdkVersion": "3.14.1",
+  "minWealthfolioVersion": "3.14.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [
+      {
+        "id": "stock-research"
+      }
+    ],
+    "links": {
+      "sidebar": [
+        {
+          "id": "stock-research",
+          "route": "stock-research",
+          "label": "Stock Research",
+          "icon": "chart-line",
+          "order": 111
+        }
+      ]
+    }
+  },
+  "hostDependencies": {
+    "@tanstack/react-query": "^5.90.0",
+    "@wealthfolio/addon-sdk": "^3.14.1",
+    "@wealthfolio/ui": "^3.14.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "permissions": [
+    {
+      "category": "portfolio",
+      "functions": [
+        "getHoldings"
+      ],
+      "purpose": "List the securities you hold and work out how your portfolio is spread."
+    },
+    {
+      "category": "accounts",
+      "functions": [
+        "getAll"
+      ],
+      "purpose": "List your investment accounts, so you can choose which ones the portfolio section covers. Name the account of each asset's transactions."
+    },
+    {
+      "category": "performance",
+      "functions": [
+        "calculateSummary",
+        "calculateHistory"
+      ],
+      "purpose": "Show Wealthfolio's own returns and risk figures for the accounts you choose, and the prices of an index you compare with."
+    },
+    {
+      "category": "quotes",
+      "functions": [
+        "getHistory"
+      ],
+      "purpose": "Read stored prices and volume for charts, returns, risk and screens."
+    },
+    {
+      "category": "activities",
+      "functions": [
+        "getAll",
+        "searchCashActivities"
+      ],
+      "purpose": "Mark your buys and sells on the chart, and work out XIRR, income and realized gains from your trades and dividends. The Assets section also lists the transactions tagged to each asset."
+    },
+    {
+      "category": "assets",
+      "functions": [
+        "getProfile"
+      ],
+      "purpose": "Read a security's exchange and symbol for its links, and its stored P/E, market cap and dividend yield."
+    },
+    {
+      "category": "settings",
+      "functions": [
+        "get"
+      ],
+      "purpose": "Read your base currency and time zone."
+    },
+    {
+      "category": "external-links",
+      "functions": [
+        "openExternal"
+      ],
+      "purpose": "Open a security's page on Screener, TradingView or Zerodha in your browser when you click its link."
+    },
+    {
+      "category": "alternative-assets",
+      "functions": [
+        "getAll"
+      ],
+      "purpose": "List your property, vehicles, loans and other assets with their latest values."
+    },
+    {
+      "category": "spending",
+      "functions": [
+        "getEvents",
+        "getCategories"
+      ],
+      "purpose": "Find the events and categories that link transactions to an asset."
+    }
+  ],
+  "network": {
+    "allowedHosts": [
+      "www.screener.in",
+      "www.tradingview.com",
+      "zerodha.com"
+    ]
+  },
+  "keywords": [
+    "wealthfolio",
+    "addon",
+    "stocks",
+    "chart",
+    "candlestick",
+    "screener",
+    "tradingview"
+  ],
+  "license": "MIT"
+}

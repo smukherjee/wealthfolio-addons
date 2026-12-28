@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.0.9]
+
+### Changed
+- Reports show their rows in the app's data grid, with search, column, date and
+  amount filters, sorting and pages. Saved views keep these, and Export CSV writes
+  the filtered rows.
+
 ## [0.0.8]
 
 ### Added

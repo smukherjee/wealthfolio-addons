@@ -1,4 +1,5 @@
 // Saved views: a report with the reader's choices, under their own name.
+import type { GridState } from "./grid.ts";
 import type { ComparisonId, DateRange, PeriodId } from "./periods.ts";
 
 export interface ViewFilters {
@@ -11,6 +12,8 @@ export interface ViewFilters {
   /** The account, security or split a report asks for. */
   picked?: string;
   categories?: string[];
+  /** Column filters, sort and rows per page. */
+  grid?: GridState;
 }
 
 export interface SavedView {
